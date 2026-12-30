@@ -54,43 +54,43 @@ func newExplainCmd() *cobra.Command {
 			}
 
 			output.PrintHeader(o, "explain "+st.AlertName)
-			fmt.Fprintf(os.Stdout, "episodes=%d  share=%.0f%%  median=%s  p75=%s  label_sets=%d  pending_never=%d\n",
+			_, _ = fmt.Fprintf(os.Stdout, "episodes=%d  share=%.0f%%  median=%s  p75=%s  label_sets=%d  pending_never=%d\n",
 				len(st.Episodes), st.ShareFiring*100, st.MedianDuration, st.P75Duration, st.DistinctSets, st.PendingNever)
 			if len(st.DailySpark) > 0 {
-				fmt.Fprintf(os.Stdout, "spark  %s\n", output.Sparkline(st.DailySpark, min(28, len(st.DailySpark))))
+				_, _ = fmt.Fprintf(os.Stdout, "spark  %s\n", output.Sparkline(st.DailySpark, min(28, len(st.DailySpark))))
 			}
 			if st.Rule != nil {
-				fmt.Fprintf(os.Stdout, "rule   group=%s for=%s health=%s\n",
+				_, _ = fmt.Fprintf(os.Stdout, "rule   group=%s for=%s health=%s\n",
 					st.Group, formatSec(st.Rule.Duration), st.Rule.Health)
-				fmt.Fprintf(os.Stdout, "expr   %s\n", output.Truncate(st.Rule.Query, output.TermWidth()-8))
+				_, _ = fmt.Fprintf(os.Stdout, "expr   %s\n", output.Truncate(st.Rule.Query, output.TermWidth()-8))
 			}
 
-			fmt.Fprintln(os.Stdout, "\nTop offending label sets:")
+			_, _ = fmt.Fprintln(os.Stdout, "\nTop offending label sets:")
 			off := analyze.TopOffenders(*st, 5)
 			if len(off) == 0 {
-				fmt.Fprintln(os.Stdout, "  (none)")
+				_, _ = fmt.Fprintln(os.Stdout, "  (none)")
 			}
 			for _, ls := range off {
-				fmt.Fprintf(os.Stdout, "  %3d  %s\n", len(ls.Episodes), analyze.FormatLabels(ls.Labels))
+				_, _ = fmt.Fprintf(os.Stdout, "  %3d  %s\n", len(ls.Episodes), analyze.FormatLabels(ls.Labels))
 			}
 
-			fmt.Fprintln(os.Stdout, "\nTime-of-day (UTC, relative):")
-			fmt.Fprintln(os.Stdout, "  "+hourSpark(st.HourlyHistogram[:]))
+			_, _ = fmt.Fprintln(os.Stdout, "\nTime-of-day (UTC, relative):")
+			_, _ = fmt.Fprintln(os.Stdout, "  "+hourSpark(st.HourlyHistogram[:]))
 
 			fs := filterFindings(res.Findings, st.AlertName)
 			if len(fs) > 0 {
-				fmt.Fprintln(os.Stdout, "\nFindings:")
+				_, _ = fmt.Fprintln(os.Stdout, "\nFindings:")
 				for _, f := range fs {
 					badge := output.SeverityBadge(f.Severity, o.ColorEnabled())
-					fmt.Fprintf(os.Stdout, "  %s %s — %s\n", badge, f.Kind, f.Evidence)
+					_, _ = fmt.Fprintf(os.Stdout, "  %s %s — %s\n", badge, f.Kind, f.Evidence)
 					if f.Recommendation != nil {
-						fmt.Fprintf(os.Stdout, "         → %s\n", f.Recommendation.Summary)
+						_, _ = fmt.Fprintf(os.Stdout, "         → %s\n", f.Recommendation.Summary)
 						output.PrintMuted(o, "         "+f.Recommendation.Honest)
 						if f.Recommendation.YAMLSnippet != "" {
-							fmt.Fprintf(os.Stdout, "         yaml:\n%s\n", indent(f.Recommendation.YAMLSnippet, "           "))
+							_, _ = fmt.Fprintf(os.Stdout, "         yaml:\n%s\n", indent(f.Recommendation.YAMLSnippet, "           "))
 						}
 					} else if f.Fix != "" {
-						fmt.Fprintf(os.Stdout, "         → %s\n", f.Fix)
+						_, _ = fmt.Fprintf(os.Stdout, "         → %s\n", f.Fix)
 					}
 				}
 			}
@@ -101,8 +101,8 @@ func newExplainCmd() *cobra.Command {
 				if err != nil {
 					return err
 				}
-				fmt.Fprintln(os.Stdout, "\nSuggested patch (not applied):")
-				fmt.Fprintln(os.Stdout, p.Unified)
+				_, _ = fmt.Fprintln(os.Stdout, "\nSuggested patch (not applied):")
+				_, _ = fmt.Fprintln(os.Stdout, p.Unified)
 				output.PrintMuted(o, p.Note)
 			}
 			return maybeFailOn(fs)

@@ -174,7 +174,16 @@ func Analyze(snap *snapshot.Snapshot, cfg *config.Config) *Result {
 
 	notes := append([]string{}, snap.Notes...)
 	if snap.Window.HistoryShort && snap.Window.HistoryNote != "" {
-		// already in notes usually
+		already := false
+		for _, n := range notes {
+			if n == snap.Window.HistoryNote {
+				already = true
+				break
+			}
+		}
+		if !already {
+			notes = append(notes, snap.Window.HistoryNote)
+		}
 	}
 
 	return &Result{

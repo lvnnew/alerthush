@@ -38,16 +38,19 @@ func newReportCmd() *cobra.Command {
 				if err != nil {
 					return err
 				}
-				defer f.Close()
 				if err := report.WriteHTML(f, data); err != nil {
+					_ = f.Close()
 					return err
 				}
-				info, _ := f.Stat()
+				if err := f.Close(); err != nil {
+					return err
+				}
+				info, _ := os.Stat(htmlOut)
 				sz := int64(0)
 				if info != nil {
 					sz = info.Size()
 				}
-				fmt.Fprintf(os.Stdout, "✓ HTML report written to %s (%s)\n", htmlOut, humanBytes(sz))
+				_, _ = fmt.Fprintf(os.Stdout, "✓ HTML report written to %s (%s)\n", htmlOut, humanBytes(sz))
 				return maybeFailOn(res.Findings)
 			}
 
@@ -72,12 +75,12 @@ func newReportCmd() *cobra.Command {
 
 			h, rows := output.TopRows(res.Stats, 10, o.ColorEnabled())
 			if len(rows) > 0 {
-				fmt.Fprintln(os.Stdout, "\nTop alerts")
+				_, _ = fmt.Fprintln(os.Stdout, "\nTop alerts")
 				output.PrintTable(o, h, rows)
 			}
 			fh, frows := output.FindingsRows(res.Findings, o.ColorEnabled())
 			if len(frows) > 0 {
-				fmt.Fprintln(os.Stdout, "\nFindings")
+				_, _ = fmt.Fprintln(os.Stdout, "\nFindings")
 				if !o.Wide {
 					for i := range frows {
 						if len(frows[i]) > 3 {

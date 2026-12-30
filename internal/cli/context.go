@@ -57,13 +57,6 @@ func loadSnapshot() (*snapshot.Snapshot, error) {
 	})
 }
 
-func loadSnapshotOrDemo() (*snapshot.Snapshot, error) {
-	if resolveSnapshotPath() == "" && resolveURL() == "" {
-		return snapshot.LoadDemo()
-	}
-	return loadSnapshot()
-}
-
 func outOpts() output.Options {
 	return output.Options{
 		Format:  output.Format(strings.ToLower(flagFormat)),
