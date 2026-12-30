@@ -68,25 +68,25 @@ type Offender struct {
 }
 
 type FindingRow struct {
-	ID              string `json:"id"`
-	Kind            string `json:"kind"`
-	KindTitle       string `json:"kind_title"`
-	Severity        string `json:"severity"`
-	Alert           string `json:"alert"`
-	Title           string `json:"title"`
-	Evidence        string `json:"evidence"`
-	Fix             string `json:"fix"`
-	Recommendation  string `json:"recommendation,omitempty"`
-	NoiseReduction  string `json:"noise_reduction,omitempty"`
-	DetectionDelay  string `json:"detection_delay,omitempty"`
-	Honest          string `json:"honest,omitempty"`
-	Snippet         string `json:"snippet,omitempty"`
+	ID             string `json:"id"`
+	Kind           string `json:"kind"`
+	KindTitle      string `json:"kind_title"`
+	Severity       string `json:"severity"`
+	Alert          string `json:"alert"`
+	Title          string `json:"title"`
+	Evidence       string `json:"evidence"`
+	Fix            string `json:"fix"`
+	Recommendation string `json:"recommendation,omitempty"`
+	NoiseReduction string `json:"noise_reduction,omitempty"`
+	DetectionDelay string `json:"detection_delay,omitempty"`
+	Honest         string `json:"honest,omitempty"`
+	Snippet        string `json:"snippet,omitempty"`
 }
 
 type TimelinePt struct {
-	T     string  `json:"t"`
+	T      string `json:"t"`
 	THuman string `json:"t_human"`
-	Count int     `json:"count"`
+	Count  int    `json:"count"`
 }
 
 // Build constructs report data from analysis.
