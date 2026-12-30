@@ -1,0 +1,15 @@
+# Example analysis config — invented names only in docs/demo.
+ignore_alert_names: []
+ignore_groups: []
+include_sentinels: false
+thresholds:
+  flap_min_episodes: 8
+  flap_max_median: 10m
+  always_firing_share: 0.85
+  short_lived_median: 5m
+  short_lived_min_episodes: 5
+  noisy_episode_share: 0.25
+  high_cardinality_min: 50
+  cofire_min_overlap: 0.85
+  suggest_for_percentile: 0.75
+severity_overrides: {}

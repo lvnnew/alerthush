@@ -1,0 +1,28 @@
+groups:
+  - name: e2e.always
+    rules:
+      - alert: E2EAlwaysFiring
+        expr: vector(1)
+        for: 0s
+        labels:
+          severity: warning
+        annotations:
+          summary: "e2e always-on alert"
+      - alert: E2EBrokenExpr
+        expr: this_metric_definitely_does_not_exist > 1
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          runbook_url: "https://example.invalid/runbook"
+      - alert: E2ENeverFires
+        expr: vector(0) > 1
+        for: 5m
+        labels:
+          severity: info
+        annotations:
+          runbook_url: "https://example.invalid/never"
+      - alert: Watchdog
+        expr: vector(1)
+        labels:
+          severity: none
