@@ -55,7 +55,8 @@ type AlertStats struct {
 	MedianGap      time.Duration `json:"median_gap_ns"`
 
 	HourlyHistogram [24]float64 `json:"hourly_histogram"`
-	DailySpark      []float64   `json:"daily_spark"`
+	DailySpark      []float64   `json:"daily_spark"` // episode counts per day
+	DailyShare      []float64   `json:"daily_share,omitempty"`
 
 	WindowStart time.Time     `json:"window_start"`
 	WindowEnd   time.Time     `json:"window_end"`
@@ -266,7 +267,8 @@ func finalizeStats(a *AlertStats, window time.Duration) {
 		gaps = interEpisodeGaps(a.Episodes)
 	}
 	a.MedianGap = percentileDuration(gaps, 0.5)
-	a.DailySpark = dailySpark(a.Episodes, a.WindowStart, a.WindowEnd)
+	a.DailySpark = dailyEpisodeCounts(a.Episodes, a.WindowStart, a.WindowEnd)
+	a.DailyShare = dailySpark(mergeEpisodes(a.Episodes), a.WindowStart, a.WindowEnd)
 	sort.Slice(a.LabelSets, func(i, j int) bool {
 		return len(a.LabelSets[i].Episodes) > len(a.LabelSets[j].Episodes)
 	})
@@ -396,6 +398,39 @@ func accumulateHourly(hist *[24]float64, e Episode) {
 		hist[t.UTC().Hour()] += next.Sub(t).Seconds()
 		t = next
 	}
+}
+
+func dailyEpisodeCounts(eps []Episode, start, end time.Time) []float64 {
+	if !end.After(start) {
+		return nil
+	}
+	days := int(math.Ceil(end.Sub(start).Hours() / 24))
+	if days < 1 {
+		days = 1
+	}
+	if days > 90 {
+		days = 90
+	}
+	out := make([]float64, days)
+	dayDur := 24 * time.Hour
+	for _, e := range eps {
+		if !e.End.After(start) || !e.Start.Before(end) {
+			continue
+		}
+		t := e.Start
+		if t.Before(start) {
+			t = start
+		}
+		idx := int(t.Sub(start) / dayDur)
+		if idx < 0 {
+			idx = 0
+		}
+		if idx >= days {
+			idx = days - 1
+		}
+		out[idx]++
+	}
+	return out
 }
 
 func dailySpark(eps []Episode, start, end time.Time) []float64 {

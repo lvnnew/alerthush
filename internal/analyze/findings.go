@@ -191,7 +191,11 @@ func Analyze(snap *snapshot.Snapshot, cfg *config.Config) *Result {
 			if rec := SuggestFor(*st, cfg); rec != nil {
 				f.Recommendation = rec
 				if f.Fix == "" || strings.HasPrefix(f.Fix, "Increase") || strings.HasPrefix(f.Fix, "Add") || strings.HasPrefix(f.Fix, "Tighten") {
-					f.Fix = rec.Summary
+					if rec.Headline != "" {
+						f.Fix = rec.Headline
+					} else {
+						f.Fix = rec.Summary
+					}
 				}
 			}
 		case KindAlwaysFiring:
@@ -302,6 +306,7 @@ func detectFlappingAndFrequent(stats []AlertStats, cfg *config.Config) []Finding
 			continue
 		}
 		shortMedian := s.MedianDuration > 0 && s.MedianDuration <= th.FlapMaxMedian
+		// MedianGap is the median of per-label-set recovery gaps (not interleaved series).
 		shortGaps := s.MedianGap > 0 && s.MedianGap <= flapGapMax
 		if shortMedian && shortGaps {
 			out = append(out, Finding{
@@ -312,7 +317,7 @@ func detectFlappingAndFrequent(stats []AlertStats, cfg *config.Config) []Finding
 				Group:     s.Group,
 				Title:     KindTitle(KindFlapping),
 				Evidence: fmt.Sprintf(
-					"%d %s; median duration %s; median gap %s (flapping needs short gaps ≤ %s)",
+					"%d %s; median duration %s; median gap within a series %s (flapping needs short gaps ≤ %s)",
 					len(s.Episodes), Plural(len(s.Episodes), "episode", "episodes"),
 					HumanDuration(s.MedianDuration), HumanDuration(s.MedianGap), HumanDuration(flapGapMax),
 				),
@@ -735,14 +740,22 @@ func firstNonEmpty(ss ...string) string {
 }
 
 // TopOffenders returns up to n label sets by episode count for an alert.
+// Label sets with zero firing episodes are omitted.
 func TopOffenders(s AlertStats, n int) []LabelSetStats {
-	if n <= 0 || n > len(s.LabelSets) {
-		n = len(s.LabelSets)
+	var live []LabelSetStats
+	for _, ls := range s.LabelSets {
+		if len(ls.Episodes) == 0 {
+			continue
+		}
+		live = append(live, ls)
+	}
+	if n <= 0 || n > len(live) {
+		n = len(live)
 	}
 	if n == 0 {
 		return nil
 	}
-	return s.LabelSets[:n]
+	return live[:n]
 }
 
 // FailOn reports whether any finding meets the minimum severity for CI gating.

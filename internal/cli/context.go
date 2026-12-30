@@ -42,6 +42,9 @@ func firstEnv(keys ...string) string {
 }
 
 func loadSnapshot() (*snapshot.Snapshot, error) {
+	if flagDemo {
+		return snapshot.LoadDemo()
+	}
 	path := resolveSnapshotPath()
 	if path != "" {
 		return snapshot.Load(path)

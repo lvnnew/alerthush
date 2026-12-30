@@ -96,6 +96,17 @@
     .pill.low { background: var(--low); color: #111; }
     .pill.info { background: var(--info); color: #111; }
     .spark { font-family: "IBM Plex Mono", ui-monospace, monospace; letter-spacing: -1px; color: var(--accent); }
+    code {
+      font-family: "IBM Plex Mono", ui-monospace, monospace; font-size: 12px;
+      background: var(--bg); border: 1px solid var(--border); border-radius: 4px; padding: 0 4px;
+    }
+    .daybars {
+      display: flex; align-items: flex-end; gap: 3px; width: 100%; height: 88px;
+      background: var(--bg); border: 1px solid var(--border); border-radius: 8px; padding: 8px 10px;
+    }
+    .daybars i { flex: 1; background: var(--accent); border-radius: 2px 2px 0 0; min-height: 2px; opacity: .9; }
+    details.rec { margin-top: 4px; }
+    details.rec summary { cursor: pointer; color: var(--muted); font-size: 12px; }
     .heat { display: grid; grid-template-columns: repeat(24, 1fr); gap: 2px; max-width: 640px; }
     .heat i { display: block; aspect-ratio: 1; border-radius: 2px; background: var(--heat0); }
     .heat i.h1 { background: var(--heat1); }
@@ -174,10 +185,29 @@
         const idx = Math.round(i * (vals.length - 1) / Math.max(width - 1, 1));
         sampled.push(vals[idx] || 0);
       }
+      const max = Math.max(0, ...sampled);
+      const scale = max > 1 ? max : 1;
       return sampled.map(v => {
-        const x = Math.max(0, Math.min(1, v));
+        const x = Math.max(0, Math.min(1, v / scale));
         return bars[Math.round(x * (bars.length - 1))];
       }).join("");
+    }
+    function md(s) {
+      return esc(s).replace(/`([^`]+)`/g, "<code>$1</code>");
+    }
+    function recHTML(f) {
+      const head = f.recommendation || f.fix || "";
+      let html = `<div class="rec">${md(head)}</div>`;
+      if (f.details) html += `<details class="rec"><summary>Details</summary><div class="muted">${md(f.details)}</div></details>`;
+      return html;
+    }
+    function dayBars(vals) {
+      if (!vals || !vals.length) return "";
+      const max = Math.max(1, ...vals);
+      return `<div class="daybars">${vals.map((v,i) => {
+        const h = Math.max(2, Math.round(72 * (v || 0) / max));
+        return `<i style="height:${h}px" title="day ${i+1}: ${v||0} episodes"></i>`;
+      }).join("")}</div>`;
     }
     function heatCell(v, max) {
       if (!max || v <= 0) return "h0";
@@ -266,6 +296,7 @@
         <div class="card critical"><div class="k">Critical</div><div class="v">${by.critical||0}</div></div>
         <div class="card high"><div class="k">High</div><div class="v">${by.high||0}</div></div>
         <div class="card medium"><div class="k">Medium</div><div class="v">${by.medium||0}</div></div>
+        <div class="card"><div class="k">Est. noise ↓</div><div class="v" style="font-size:16px">${esc(s.noise_reduction || "—")}</div></div>
       </div>`;
       if (DATA.window.history_short && DATA.window.history_note) {
         html += `<div class="note">⚠ ${esc(DATA.window.history_note)}</div>`;
@@ -282,8 +313,7 @@
       html += `<h2 style="margin-top:18px">Top findings</h2><table><thead><tr><th>Sev</th><th>Finding</th><th>Alert</th><th>Recommendation</th><th>Noise ↓</th></tr></thead><tbody>`;
       topF.forEach(f => {
         const title = f.kind_title || f.title || f.kind;
-        const rec = f.recommendation || f.fix || "";
-        html += `<tr onclick="show('alert','${esc(f.alert)}')"><td>${pill(f.severity)}</td><td>${esc(title)}</td><td>${esc(f.alert)}</td><td class="rec">${esc(rec)}</td><td class="noise">${esc(f.noise_reduction || "—")}</td></tr>`;
+        html += `<tr onclick="show('alert','${esc(f.alert)}')"><td>${pill(f.severity)}</td><td>${esc(title)}</td><td>${esc(f.alert)}</td><td class="rec">${recHTML(f)}</td><td class="noise">${esc(f.noise_reduction || "—")}</td></tr>`;
       });
       html += `</tbody></table>`;
       document.getElementById("view-overview").innerHTML = html;
@@ -307,7 +337,7 @@
         return true;
       }).forEach(f => {
         const title = f.kind_title || f.title || f.kind;
-        html += `<tr onclick="show('alert','${esc(f.alert)}')"><td>${pill(f.severity)}</td><td>${esc(title)}</td><td>${esc(f.alert)}</td><td>${esc(f.evidence)}</td><td>${esc(f.recommendation || f.fix)}</td><td class="noise">${esc(f.noise_reduction || "—")}</td></tr>`;
+        html += `<tr onclick="show('alert','${esc(f.alert)}')"><td>${pill(f.severity)}</td><td>${esc(title)}</td><td>${esc(f.alert)}</td><td>${esc(f.evidence)}</td><td>${recHTML(f)}</td><td class="noise">${esc(f.noise_reduction || "—")}</td></tr>`;
       });
       html += `</tbody></table>`;
       document.getElementById("view-findings").innerHTML = html;
@@ -354,7 +384,7 @@
       let html = `<button class="btn" onclick="show('alerts')">← Alerts</button>
         <div class="detail">
           <h3>${esc(a.name)}</h3>
-          <p class="muted">group=${esc(a.group || "—")} · for=${esc(a.for || "0s")} · health=${esc(a.health || "—")} · pending_never=${a.pending_never}</p>
+          <p class="muted">Rule group ${esc(a.group || "—")} · Current for ${esc(a.for || "0s")} · Health ${esc(a.health || "—")} · Pending never fired: ${a.pending_never}</p>
           <div class="cards" style="margin-top:12px">
             <div class="card"><div class="k">Episodes</div><div class="v">${a.episodes}</div></div>
             <div class="card"><div class="k">Share</div><div class="v">${Math.round(a.share*100)}%</div></div>
@@ -364,8 +394,9 @@
           ${episodeLane(a.episode_marks)}
           <div class="two" style="margin-top:14px">
             <div>
-              <h2>Daily firing share</h2>
-              <div class="spark" style="font-size:22px">${spark(a.spark, Math.min(40, (a.spark||[]).length || 14))}</div>
+              <h2>Daily episode counts</h2>
+              ${dayBars(a.spark)}
+              <p class="muted" style="margin-top:6px">Episodes per day across the analysis window</p>
               <h2 style="margin-top:14px">Hour-of-day heatmap (UTC)</h2>
               <div class="heat">${heat}</div>
               <p class="muted" style="margin-top:6px">Hours 0–23</p>
@@ -379,7 +410,7 @@
           </div>
           ${a.expr ? `<h2 style="margin-top:14px">Expression</h2><pre>${esc(a.expr)}</pre>` : ""}
           <h2 style="margin-top:14px">Findings</h2>
-          ${(fs.length ? fs.map(f => `<div style="margin-bottom:10px">${pill(f.severity)} <b>${esc(f.kind_title || f.kind)}</b><div>${esc(f.evidence)}</div><div class="muted">→ ${esc(f.recommendation || f.fix)}</div>${f.noise_reduction ? `<div class="noise">${esc(f.noise_reduction)}</div>` : ""}${f.detection_delay ? `<div class="muted">Detection delay: ${esc(f.detection_delay)}</div>` : ""}${f.snippet ? `<pre>${esc(f.snippet)}</pre>` : ""}${f.honest ? `<div class="muted">${esc(f.honest)}</div>` : ""}</div>`).join("") : "<p class='muted'>No findings for this alert.</p>")}
+          ${(fs.length ? fs.map(f => `<div style="margin-bottom:10px">${pill(f.severity)} <b>${esc(f.kind_title || f.kind)}</b><div>${esc(f.evidence)}</div><div>→ ${recHTML(f)}</div>${f.noise_reduction ? `<div class="noise">${esc(f.noise_reduction)}</div>` : ""}${f.detection_delay ? `<div class="muted">Detection delay: ${esc(f.detection_delay)}</div>` : ""}${f.snippet ? `<pre>${esc(f.snippet)}</pre>` : ""}${f.honest ? `<div class="muted">${md(f.honest)}</div>` : ""}</div>`).join("") : "<p class='muted'>No findings for this alert.</p>")}
         </div>`;
       document.getElementById("view-alert").innerHTML = html;
     }

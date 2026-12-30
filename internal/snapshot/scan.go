@@ -50,11 +50,14 @@ func Scan(ctx context.Context, opts ScanOptions) (*Snapshot, error) {
 	warnings = append(warnings, warn...)
 
 	eval := prom.MinEvalInterval(groups)
+	userStep := opts.Step > 0
 	step := opts.Step
 	if step <= 0 {
 		step = prom.SuggestStep(opts.Window, eval)
 	}
-	if eval > 0 && step > eval {
+	if warn := StepCoarserWarning(userStep, step, eval); warn != "" {
+		notes = append(notes, warn)
+	} else if eval > 0 && step > eval {
 		notes = append(notes, fmt.Sprintf(
 			"Sampling step %s is coarser than rule evaluation interval %s — short flaps may be under-counted.",
 			step, eval,
@@ -153,6 +156,18 @@ func Scan(ctx context.Context, opts ScanOptions) (*Snapshot, error) {
 		Warnings: dedupe(warnings),
 	}
 	return snap, nil
+}
+
+// StepCoarserWarning returns an explicit warning when a user-supplied --step
+// is coarser than the rule evaluation interval.
+func StepCoarserWarning(userStep bool, step, eval time.Duration) string {
+	if !userStep || eval <= 0 || step <= eval {
+		return ""
+	}
+	return fmt.Sprintf(
+		"Warning: user-supplied --step %s is coarser than the rule evaluation interval %s. Short pending/firing periods between samples may be missed.",
+		step, eval,
+	)
 }
 
 func findMissingMetrics(ctx context.Context, client *prom.Client, groups []prom.RuleGroup, maxProbes int) []string {

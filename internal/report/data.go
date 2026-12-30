@@ -34,10 +34,13 @@ type Window struct {
 }
 
 type Summary struct {
-	Alerts     int            `json:"alerts"`
-	Episodes   int            `json:"episodes"`
-	Findings   int            `json:"findings"`
-	BySeverity map[string]int `json:"by_severity"`
+	Alerts              int            `json:"alerts"`
+	Episodes            int            `json:"episodes"`
+	Findings            int            `json:"findings"`
+	BySeverity          map[string]int `json:"by_severity"`
+	NoiseReduction      string         `json:"noise_reduction,omitempty"`
+	EpisodesAvoidable   int            `json:"episodes_avoidable,omitempty"`
+	NoiseReductionShare float64        `json:"noise_reduction_share,omitempty"`
 }
 
 type AlertRow struct {
@@ -49,6 +52,7 @@ type AlertRow struct {
 	Cardinality  int        `json:"cardinality"`
 	PendingNever int        `json:"pending_never"`
 	Spark        []float64  `json:"spark"`
+	DailyShare   []float64  `json:"daily_share,omitempty"`
 	Hourly       []float64  `json:"hourly"`
 	Expr         string     `json:"expr,omitempty"`
 	For          string     `json:"for,omitempty"`
@@ -77,6 +81,7 @@ type FindingRow struct {
 	Evidence       string `json:"evidence"`
 	Fix            string `json:"fix"`
 	Recommendation string `json:"recommendation,omitempty"`
+	Details        string `json:"details,omitempty"`
 	NoiseReduction string `json:"noise_reduction,omitempty"`
 	DetectionDelay string `json:"detection_delay,omitempty"`
 	Honest         string `json:"honest,omitempty"`
@@ -113,6 +118,7 @@ func Build(snap *snapshot.Snapshot, res *analyze.Result, toolVersion string) Dat
 			Cardinality:  s.DistinctSets,
 			PendingNever: s.PendingNever,
 			Spark:        s.DailySpark,
+			DailyShare:   s.DailyShare,
 			Hourly:       s.HourlyHistogram[:],
 		}
 		if s.Rule != nil {
@@ -149,14 +155,16 @@ func Build(snap *snapshot.Snapshot, res *analyze.Result, toolVersion string) Dat
 			Fix:       f.Fix,
 		}
 		if f.Recommendation != nil {
-			fr.Recommendation = f.Recommendation.Summary
-			fr.Fix = f.Recommendation.Summary
+			fr.Recommendation = f.Recommendation.Headline
+			if fr.Recommendation == "" {
+				fr.Recommendation = f.Recommendation.Summary
+			}
+			fr.Details = f.Recommendation.Details
+			fr.Fix = fr.Recommendation
 			fr.Honest = f.Recommendation.Honest
 			fr.Snippet = f.Recommendation.YAMLSnippet
 			fr.DetectionDelay = f.Recommendation.DetectionDelayHuman
-			if f.Recommendation.EpisodesBefore > 0 {
-				fr.NoiseReduction = formatNoise(f.Recommendation.EpisodesBefore, f.Recommendation.EpisodesAfter)
-			}
+			fr.NoiseReduction = formatNoiseRec(f.Recommendation)
 		}
 		if fr.Alert == "" && f.Labels != nil {
 			fr.Alert = f.Labels["metric"]
@@ -186,15 +194,10 @@ func Build(snap *snapshot.Snapshot, res *analyze.Result, toolVersion string) Dat
 		},
 		Notes:      res.Notes,
 		ApproxNote: res.ApproxNote,
-		Summary: Summary{
-			Alerts:     len(res.Stats),
-			Episodes:   res.TotalEps,
-			Findings:   len(res.Findings),
-			BySeverity: by,
-		},
-		Alerts:   alerts,
-		Findings: findings,
-		Timeline: timeline,
+		Summary:    summaryWithNoise(len(res.Stats), res.TotalEps, len(res.Findings), by, res.Findings),
+		Alerts:     alerts,
+		Findings:   findings,
+		Timeline:   timeline,
 	}
 }
 
@@ -207,6 +210,48 @@ func formatNoise(before, after int) string {
 	}
 	pct := (before - after) * 100 / before
 	return fmt.Sprintf("%d → %d episodes (−%d%%)", before, after, pct)
+}
+
+func formatNoiseRec(rec *analyze.Recommendation) string {
+	if rec == nil || rec.EpisodesBefore <= 0 {
+		return ""
+	}
+	if rec.SilencesAll && rec.SuggestedKeep == 0 {
+		return "not a win"
+	}
+	return formatNoise(rec.EpisodesBefore, rec.EpisodesAfter)
+}
+
+func summaryWithNoise(alerts, episodes, findings int, by map[string]int, fs []analyze.Finding) Summary {
+	seen := map[string]bool{}
+	avoidable := 0
+	for _, f := range fs {
+		rec := f.Recommendation
+		if rec == nil || (rec.SilencesAll && rec.SuggestedKeep == 0) {
+			continue
+		}
+		if rec.EpisodesBefore <= rec.EpisodesAfter {
+			continue
+		}
+		key := f.AlertName + "\t" + f.Group
+		if seen[key] {
+			continue
+		}
+		seen[key] = true
+		avoidable += rec.EpisodesBefore - rec.EpisodesAfter
+	}
+	s := Summary{
+		Alerts:            alerts,
+		Episodes:          episodes,
+		Findings:          findings,
+		BySeverity:        by,
+		EpisodesAvoidable: avoidable,
+	}
+	if episodes > 0 && avoidable > 0 {
+		s.NoiseReductionShare = float64(avoidable) / float64(episodes)
+		s.NoiseReduction = fmt.Sprintf("%d of %d episodes (−%d%%)", avoidable, episodes, avoidable*100/episodes)
+	}
+	return s
 }
 
 func humanTime(t time.Time) string {

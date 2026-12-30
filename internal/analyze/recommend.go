@@ -12,6 +12,8 @@ import (
 // Recommendation is a concrete, evidence-backed suggestion.
 type Recommendation struct {
 	Summary             string        `json:"summary"`
+	Headline            string        `json:"headline,omitempty"`
+	Details             string        `json:"details,omitempty"`
 	SuggestedFor        time.Duration `json:"suggested_for_ns,omitempty"`
 	SuggestedForHuman   string        `json:"suggested_for,omitempty"`
 	SuggestedKeep       time.Duration `json:"suggested_keep_firing_for_ns,omitempty"`
@@ -143,76 +145,49 @@ func SuggestFor(s AlertStats, cfg *config.Config) *Recommendation {
 		suggested = capFor
 	}
 
+	// Prefer a rounded `for` that removes shorts but keeps long episodes.
 	after := backtestFor(durs, suggested)
-	keep := time.Duration(0)
-	keepAfter := after
+	if picked, afterPick, ok := pickForCandidate(durs, existingFor, capFor); ok {
+		suggested = picked
+		after = afterPick
+	}
 
-	// If raising `for` silences everything, that is not a win.
-	silencesAll := after == 0 && before > 0
-	if silencesAll {
-		// Try keep_firing_for on current for: merge short recoveries.
-		gaps := interEpisodeGaps(s.Episodes)
-		if len(gaps) > 0 {
-			medGap := percentileDuration(gaps, 0.5)
-			if medGap > 0 && medGap <= 15*time.Minute {
-				keep = roundUpDuration(medGap)
-				if keep < 2*time.Minute {
-					keep = 2 * time.Minute
-				}
-				if keep > 30*time.Minute {
-					keep = 30 * time.Minute
-				}
-				merged := backtestKeepFiring(s.Episodes, keep)
-				keepAfter = merged
-			}
-		}
+	keep, keepAfter := suggestKeepFiring(s)
+	removed := before - after
+	nearSilence := before > 0 && float64(removed)/float64(before) >= 0.90
+
+	if nearSilence {
 		if keep > 0 && keepAfter < before {
-			summary := fmt.Sprintf(
-				"All %d episodes have condition duration ≤ suggested `for` — they are short. Prefer reviewing the expression/threshold, or set `keep_firing_for: %s` to merge short recoveries (backtest: %d → %d episodes)",
-				before, formatPromDuration(keep), before, keepAfter,
-			)
+			headline := fmt.Sprintf("Prefer `keep_firing_for: %s` (%d → %d); raising `for` would silence ≥90%% of episodes",
+				formatPromDuration(keep), before, keepAfter)
+			details := fmt.Sprintf("Raising `for` to %s would leave only %d of %d episodes. That is not a win — review the threshold, or merge short recoveries with keep_firing_for (evaluated per label set).",
+				formatPromDuration(suggested), after, before)
 			return &Recommendation{
-				Summary:             summary,
+				Summary:             headline + ". " + details,
+				Headline:            headline,
+				Details:             details,
 				SuggestedKeep:       keep,
 				SuggestedKeepHuman:  formatPromDuration(keep),
 				EpisodesBefore:      before,
 				EpisodesAfter:       keepAfter,
 				DetectionDelay:      0,
 				DetectionDelayHuman: "0s (keep_firing_for does not delay first fire)",
-				Honest:              "Condition duration ≈ pending+firing (or existing for+firing when pending samples are missing). keep_firing_for backtest merges firing episodes separated by gaps shorter than the suggestion. Sampled ALERTS data is approximate.",
+				Honest:              "Condition duration ≈ pending+firing (or existing for+firing when pending samples are missing). keep_firing_for is applied per label set. Sampled ALERTS data is approximate.",
 				YAMLSnippet:         fmt.Sprintf("keep_firing_for: %s", formatPromDuration(keep)),
 				SilencesAll:         true,
 			}
 		}
+		headline := fmt.Sprintf("Raising `for` to %s would silence ≥90%% of episodes (%d → %d) — review the threshold",
+			formatPromDuration(suggested), before, after)
+		details := "Near-total silencing is not a noise win. Adjust the expression/threshold, or use keep_firing_for when recoveries are short within a series."
 		return &Recommendation{
-			Summary: fmt.Sprintf(
-				"All %d observed episodes are short (condition ≤ %s). Raising `for` would silence them all — review the threshold/expression rather than treating that as a win",
-				before, formatPromDuration(suggested),
-			),
-			SuggestedFor:        suggested,
-			SuggestedForHuman:   formatPromDuration(suggested),
-			EpisodesBefore:      before,
-			EpisodesAfter:       0,
-			DetectionDelay:      suggested - existingFor,
-			DetectionDelayHuman: formatPromDuration(suggested - existingFor),
-			Honest:              "Condition duration reconstructed from ALERTS pending+firing samples (or existing for + firing). Sampled data is approximate.",
-			SilencesAll:         true,
-		}
-	}
-
-	// Optional keep_firing_for when gaps are short relative to firing.
-	gaps := interEpisodeGaps(s.Episodes)
-	if len(gaps) >= 3 {
-		medGap := percentileDuration(gaps, 0.5)
-		if medGap > 0 && medGap < 10*time.Minute && s.MedianDuration > 0 {
-			keep = roundUpDuration(medGap)
-			if keep < 2*time.Minute {
-				keep = 2 * time.Minute
-			}
-			keepAfter = backtestKeepFiring(s.Episodes, keep)
-			if keepAfter >= after { // no extra help beyond for-change
-				keep = 0
-			}
+			Summary:        headline + ". " + details,
+			Headline:       headline,
+			Details:        details,
+			EpisodesBefore: before,
+			EpisodesAfter:  after,
+			Honest:         "Condition duration reconstructed from ALERTS pending+firing samples (or existing for + firing). Sampled data is approximate.",
+			SilencesAll:    true,
 		}
 	}
 
@@ -220,19 +195,22 @@ func SuggestFor(s AlertStats, cfg *config.Config) *Recommendation {
 	if delay < 0 {
 		delay = 0
 	}
-	summary := fmt.Sprintf(
-		"Set `for: %s` (was %s) — backtest on condition duration: %d → %d episodes; adds ~%s detection delay",
-		formatPromDuration(suggested), formatPromDuration(existingFor), before, after, formatPromDuration(delay),
-	)
+	headline := fmt.Sprintf("Set `for: %s` — %d → %d episodes; +%s detection delay",
+		formatPromDuration(suggested), before, after, formatPromDuration(delay))
+	details := fmt.Sprintf("Was `for: %s`. Backtest uses reconstructed condition duration (pending+firing).", formatPromDuration(existingFor))
 	snippet := fmt.Sprintf("for: %s", formatPromDuration(suggested))
-	if keep > 0 {
-		summary += fmt.Sprintf("; optional `keep_firing_for: %s` merges short recoveries (%d → %d raw firing episodes)",
-			formatPromDuration(keep), before, backtestKeepFiring(s.Episodes, keep))
+	if keep > 0 && keepAfter < before {
+		details += fmt.Sprintf(" Optional `keep_firing_for: %s` merges short recoveries per series (%d → %d firing episodes).",
+			formatPromDuration(keep), before, keepAfter)
 		snippet += fmt.Sprintf("\nkeep_firing_for: %s", formatPromDuration(keep))
+	} else {
+		keep = 0
 	}
 
 	return &Recommendation{
-		Summary:             summary,
+		Summary:             headline + ". " + details,
+		Headline:            headline,
+		Details:             details,
 		SuggestedFor:        suggested,
 		SuggestedForHuman:   formatPromDuration(suggested),
 		SuggestedKeep:       keep,
@@ -241,9 +219,101 @@ func SuggestFor(s AlertStats, cfg *config.Config) *Recommendation {
 		EpisodesAfter:       after,
 		DetectionDelay:      delay,
 		DetectionDelayHuman: formatPromDuration(delay),
-		Honest:              "Backtest uses reconstructed condition duration (pending+firing, or existing for+firing when pending is absent). Episodes fire only if condition lasts longer than the suggested for. Sampled ALERTS data can under/over-count brief flaps.",
+		Honest:              "Backtest uses reconstructed condition duration (pending+firing, or existing for+firing when pending is absent). keep_firing_for merges gaps within each label set, then sums. Sampled ALERTS data can under/over-count brief flaps.",
 		YAMLSnippet:         snippet,
 	}
+}
+
+func pickForCandidate(durs []time.Duration, existingFor, capFor time.Duration) (time.Duration, int, bool) {
+	before := len(durs)
+	if before == 0 {
+		return 0, 0, false
+	}
+	cands := []time.Duration{
+		time.Minute, 2 * time.Minute, 3 * time.Minute, 5 * time.Minute,
+		10 * time.Minute, 15 * time.Minute, 30 * time.Minute, time.Hour, 2 * time.Hour,
+	}
+	var best time.Duration
+	bestAfter := before
+	found := false
+	for _, c := range cands {
+		if c <= existingFor || c > capFor {
+			continue
+		}
+		after := backtestFor(durs, c)
+		if after <= 0 || after >= before {
+			continue
+		}
+		removed := before - after
+		if float64(removed)/float64(before) >= 0.90 {
+			continue
+		}
+		// Prefer the smallest for that still removes some shorts and keeps longs.
+		if !found || c < best {
+			best = c
+			bestAfter = after
+			found = true
+		}
+	}
+	return best, bestAfter, found
+}
+
+func suggestKeepFiring(s AlertStats) (time.Duration, int) {
+	gaps := labelSetGaps(s)
+	before := keepFiringCount(s, 0)
+	if before == 0 {
+		before = len(s.Episodes)
+	}
+	if len(gaps) < 2 {
+		return 0, before
+	}
+	medGap := percentileDuration(gaps, 0.5)
+	if medGap <= 0 || medGap > 15*time.Minute {
+		return 0, before
+	}
+	keep := roundUpDuration(medGap)
+	if keep < 2*time.Minute {
+		keep = 2 * time.Minute
+	}
+	if keep > 30*time.Minute {
+		keep = 30 * time.Minute
+	}
+	after := keepFiringCount(s, keep)
+	if after >= before {
+		return 0, before
+	}
+	return keep, after
+}
+
+func labelSetGaps(s AlertStats) []time.Duration {
+	if len(s.LabelSets) == 0 {
+		return interEpisodeGaps(s.Episodes)
+	}
+	var gaps []time.Duration
+	for _, ls := range s.LabelSets {
+		gaps = append(gaps, interEpisodeGaps(ls.Episodes)...)
+	}
+	return gaps
+}
+
+// keepFiringCount merges gaps within each label set, then sums. Prometheus
+// applies keep_firing_for per series, not across instances.
+func keepFiringCount(s AlertStats, keep time.Duration) int {
+	if len(s.LabelSets) == 0 {
+		if keep <= 0 {
+			return len(s.Episodes)
+		}
+		return backtestKeepFiring(s.Episodes, keep)
+	}
+	n := 0
+	for _, ls := range s.LabelSets {
+		if keep <= 0 {
+			n += len(ls.Episodes)
+			continue
+		}
+		n += backtestKeepFiring(ls.Episodes, keep)
+	}
+	return n
 }
 
 func backtestFor(conditionDurs []time.Duration, forDur time.Duration) int {
