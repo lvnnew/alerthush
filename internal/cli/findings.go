@@ -67,7 +67,7 @@ func renderFindings(o output.Options, findings []analyze.Finding, res *analyze.R
 		}
 		output.PrintMuted(o, fmt.Sprintf("findings=%d episodes=%d | %s", len(findings), res.TotalEps, res.ApproxNote))
 		if len(findings) == 0 {
-			fmt.Fprintln(os.Stdout, "No findings. Your alerts look quiet — or history is empty.")
+			_, _ = fmt.Fprintln(os.Stdout, "No findings. Your alerts look quiet — or history is empty.")
 			return nil
 		}
 		h, rows := output.FindingsRows(findings, o.ColorEnabled())

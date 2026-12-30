@@ -49,7 +49,7 @@ func newTopCmd() *cobra.Command {
 				}
 				h, rows := output.TopRows(stats, limit, o.ColorEnabled())
 				if len(rows) == 0 {
-					fmt.Fprintln(os.Stdout, "No firing episodes in window.")
+					_, _ = fmt.Fprintln(os.Stdout, "No firing episodes in window.")
 					return nil
 				}
 				output.PrintTable(o, h, rows)

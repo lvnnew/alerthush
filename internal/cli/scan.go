@@ -71,7 +71,7 @@ func newScanCmd() *cobra.Command {
 					}
 				}
 			}
-			fmt.Fprintf(os.Stdout, "wrote %s  rules=%d series=%d samples≈%d\n",
+			_, _ = fmt.Fprintf(os.Stdout, "wrote %s  rules=%d series=%d samples≈%d\n",
 				out, nRules, len(snap.Series), countSamples(snap))
 			if snap.Window.HistoryShort && snap.Window.HistoryNote != "" {
 				output.PrintNote(o, snap.Window.HistoryNote)
