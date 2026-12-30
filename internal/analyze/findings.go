@@ -117,26 +117,26 @@ func KindTitle(k Kind) string {
 
 // Finding is one evidence-backed issue or hygiene note.
 type Finding struct {
-	ID             string             `json:"id"`
-	Kind           Kind               `json:"kind"`
-	Severity       Severity           `json:"severity"`
-	AlertName      string             `json:"alert_name,omitempty"`
-	Group          string             `json:"group,omitempty"`
-	Title          string             `json:"title"`
-	Evidence       string             `json:"evidence"`
-	Fix            string             `json:"fix"`
-	Recommendation *Recommendation    `json:"recommendation,omitempty"`
-	Labels         map[string]string  `json:"labels,omitempty"`
+	ID             string            `json:"id"`
+	Kind           Kind              `json:"kind"`
+	Severity       Severity          `json:"severity"`
+	AlertName      string            `json:"alert_name,omitempty"`
+	Group          string            `json:"group,omitempty"`
+	Title          string            `json:"title"`
+	Evidence       string            `json:"evidence"`
+	Fix            string            `json:"fix"`
+	Recommendation *Recommendation   `json:"recommendation,omitempty"`
+	Labels         map[string]string `json:"labels,omitempty"`
 }
 
 // Result is the full analysis output.
 type Result struct {
-	Stats      []AlertStats         `json:"stats"`
-	Findings   []Finding            `json:"findings"`
-	TotalEps   int                  `json:"total_episodes"`
-	Window     snapshot.WindowMeta  `json:"window"`
-	Notes      []string             `json:"notes,omitempty"`
-	ApproxNote string               `json:"approximation_note"`
+	Stats      []AlertStats        `json:"stats"`
+	Findings   []Finding           `json:"findings"`
+	TotalEps   int                 `json:"total_episodes"`
+	Window     snapshot.WindowMeta `json:"window"`
+	Notes      []string            `json:"notes,omitempty"`
+	ApproxNote string              `json:"approximation_note"`
 }
 
 // Analyze runs detectors and recommendations on a snapshot.
@@ -227,11 +227,11 @@ func Analyze(snap *snapshot.Snapshot, cfg *config.Config) *Result {
 	}
 
 	return &Result{
-		Stats:    stats,
-		Findings: findings,
-		TotalEps: totalEps,
-		Window:   snap.Window,
-		Notes:    notes,
+		Stats:      stats,
+		Findings:   findings,
+		TotalEps:   totalEps,
+		Window:     snap.Window,
+		Notes:      notes,
 		ApproxNote: "Episode counts and durations are reconstructed from sampled ALERTS range queries; short blips between scrape steps may be missed or merged. Suggested `for` / `keep_firing_for` backtests are approximations based on condition duration (pending+firing).",
 	}
 }
@@ -454,7 +454,6 @@ func detectCoFiring(stats []AlertStats, cfg *config.Config) []Finding {
 	const maxPairs = 200
 	const minCoOccur = 3
 
-	type pair struct{ a, b int }
 	var out []Finding
 	checked := 0
 	for i := 0; i < len(stats); i++ {

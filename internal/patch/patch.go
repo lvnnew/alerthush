@@ -59,9 +59,9 @@ func SuggestForFileOpts(path, alertName string, forDur, keepDur time.Duration, o
 }
 
 type targetRule struct {
-	alertLine       int    // 1-based line of `alert:` key
-	forLine         int    // 1-based line of `for:` value, or 0
-	forCol          int    // 1-based column of `for` value start
+	alertLine       int // 1-based line of `alert:` key
+	forLine         int // 1-based line of `for:` value, or 0
+	forCol          int // 1-based column of `for` value start
 	keepLine        int
 	keepCol         int
 	indent          string // indent of keys inside the rule

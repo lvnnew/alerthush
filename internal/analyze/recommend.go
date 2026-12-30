@@ -11,18 +11,18 @@ import (
 
 // Recommendation is a concrete, evidence-backed suggestion.
 type Recommendation struct {
-	Summary            string        `json:"summary"`
-	SuggestedFor       time.Duration `json:"suggested_for_ns,omitempty"`
-	SuggestedForHuman  string        `json:"suggested_for,omitempty"`
-	SuggestedKeep      time.Duration `json:"suggested_keep_firing_for_ns,omitempty"`
-	SuggestedKeepHuman string        `json:"suggested_keep_firing_for,omitempty"`
-	EpisodesBefore     int           `json:"episodes_before,omitempty"`
-	EpisodesAfter      int           `json:"episodes_after,omitempty"`
-	DetectionDelay     time.Duration `json:"detection_delay_ns,omitempty"`
-	DetectionDelayHuman string       `json:"detection_delay,omitempty"`
-	Honest             string        `json:"honest"`
-	YAMLSnippet        string        `json:"yaml_snippet,omitempty"`
-	SilencesAll        bool          `json:"silences_all,omitempty"`
+	Summary             string        `json:"summary"`
+	SuggestedFor        time.Duration `json:"suggested_for_ns,omitempty"`
+	SuggestedForHuman   string        `json:"suggested_for,omitempty"`
+	SuggestedKeep       time.Duration `json:"suggested_keep_firing_for_ns,omitempty"`
+	SuggestedKeepHuman  string        `json:"suggested_keep_firing_for,omitempty"`
+	EpisodesBefore      int           `json:"episodes_before,omitempty"`
+	EpisodesAfter       int           `json:"episodes_after,omitempty"`
+	DetectionDelay      time.Duration `json:"detection_delay_ns,omitempty"`
+	DetectionDelayHuman string        `json:"detection_delay,omitempty"`
+	Honest              string        `json:"honest"`
+	YAMLSnippet         string        `json:"yaml_snippet,omitempty"`
+	SilencesAll         bool          `json:"silences_all,omitempty"`
 }
 
 // ConditionEpisode is one reconstructed condition-true window (pending + firing).
@@ -79,7 +79,7 @@ func conditionFromLabelSet(ls LabelSetStats, existingFor, step time.Duration) []
 			if usedPend[i] {
 				continue
 			}
-			if p.End.After(f.Start.Add(step*2)) {
+			if p.End.After(f.Start.Add(step * 2)) {
 				continue
 			}
 			if p.End.Before(f.Start.Add(-10 * time.Minute)) {

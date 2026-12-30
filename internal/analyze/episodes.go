@@ -32,9 +32,9 @@ type LabelSetStats struct {
 
 // AlertStats is per-alert rollup (alertname, optionally scoped to a rule group).
 type AlertStats struct {
-	AlertName string `json:"alert_name"`
-	Group     string `json:"group,omitempty"`
-	File      string `json:"file,omitempty"`
+	AlertName string     `json:"alert_name"`
+	Group     string     `json:"group,omitempty"`
+	File      string     `json:"file,omitempty"`
 	Rule      *prom.Rule `json:"rule,omitempty"`
 
 	// Ambiguous is true when the same alert name exists in multiple groups
