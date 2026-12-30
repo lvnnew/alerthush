@@ -1,0 +1,33 @@
+# Build artifacts
+bin/
+dist/
+
+# Generated reports and snapshots
+/report.html
+/alerthush-report.html
+alerthush-snapshot.json
+snapshot.json
+examples/demo.json
+
+# Coverage
+coverage.out
+coverage.html
+*.prof
+
+# IDE
+.idea/
+.vscode/
+*.swp
+*.swo
+*~
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Env
+.env
+.env.*
+
+# Local e2e Prometheus data
+test/e2e/data/
