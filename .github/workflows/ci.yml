@@ -1,0 +1,46 @@
+name: CI
+
+on:
+  push:
+    branches: ["**"]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.23"
+          cache: true
+
+      - name: go test
+        run: go test ./...
+
+      - name: go vet
+        run: go vet ./...
+
+      - name: golangci-lint
+        uses: golangci/golangci-lint-action@v6
+        with:
+          version: v1.64.8
+
+      - name: e2e against real Prometheus
+        run: go test -tags e2e -count=1 ./test/e2e/ -timeout 5m
+
+      - name: build windows/amd64
+        run: |
+          mkdir -p dist
+          GOOS=windows GOARCH=amd64 go build -o dist/alerthush-windows-amd64.exe ./cmd/alerthush
+
+      - name: upload windows/amd64 artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: alerthush-windows-amd64
+          path: dist/alerthush-windows-amd64.exe
+          if-no-files-found: error

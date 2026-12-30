@@ -1,0 +1,432 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{{.Title}}</title>
+  <style>
+    :root[data-theme="dark"] {
+      --bg: #0a0e12; --bg-elev: #121820; --bg-card: #161e28; --bg-hover: #1c2733;
+      --border: #2a3646; --text: #e8eef4; --muted: #8fa3b8;
+      --accent: #38bdf8; --accent-dim: #0c4a6e;
+      --critical: #f87171; --high: #fb923c; --medium: #facc15; --low: #38bdf8; --info: #94a3b8;
+      --heat0: #161e28; --heat1: #164e63; --heat2: #0e7490; --heat3: #22d3ee; --heat4: #a5f3fc;
+      --tl: #22d3ee; --shadow: 0 8px 28px rgba(0,0,0,.45);
+    }
+    :root[data-theme="light"] {
+      --bg: #f0f4f8; --bg-elev: #ffffff; --bg-card: #ffffff; --bg-hover: #e8eef5;
+      --border: #cfd9e6; --text: #0f172a; --muted: #475569;
+      --accent: #0369a1; --accent-dim: #e0f2fe;
+      --critical: #b91c1c; --high: #c2410c; --medium: #a16207; --low: #0369a1; --info: #475569;
+      --heat0: #f1f5f9; --heat1: #bae6fd; --heat2: #7dd3fc; --heat3: #0ea5e9; --heat4: #0369a1;
+      --tl: #0369a1; --shadow: 0 6px 20px rgba(15,23,42,.08);
+    }
+    *, *::before, *::after { box-sizing: border-box; }
+    html, body { margin: 0; min-height: 100%; }
+    body {
+      font: 13px/1.45 "IBM Plex Sans", ui-sans-serif, system-ui, sans-serif;
+      background:
+        radial-gradient(1200px 500px at 10% -10%, color-mix(in srgb, var(--accent) 18%, transparent), transparent),
+        radial-gradient(900px 400px at 100% 0%, color-mix(in srgb, var(--high) 10%, transparent), transparent),
+        var(--bg);
+      color: var(--text);
+      display: grid; grid-template-rows: 52px 1fr auto; grid-template-columns: 210px 1fr;
+    }
+    .top {
+      grid-column: 1 / -1; display: flex; align-items: center; gap: 14px;
+      padding: 0 16px; background: color-mix(in srgb, var(--bg-elev) 92%, transparent);
+      border-bottom: 1px solid var(--border); backdrop-filter: blur(8px);
+    }
+    .brand {
+      font-family: "IBM Plex Mono", ui-monospace, monospace;
+      font-weight: 700; letter-spacing: .14em; color: var(--accent); font-size: 13px;
+    }
+    .meta { display: flex; gap: 14px; color: var(--muted); font-size: 12px; min-width: 0; overflow: hidden; flex-wrap: wrap; }
+    .meta b { color: var(--text); font-weight: 600; margin-right: 4px; }
+    .top-actions { margin-left: auto; display: flex; gap: 8px; }
+    .btn {
+      background: var(--bg-card); color: var(--text); border: 1px solid var(--border);
+      border-radius: 6px; padding: 4px 10px; cursor: pointer; font: inherit;
+    }
+    .btn:hover { border-color: var(--accent); }
+    nav.side { background: var(--bg-elev); border-right: 1px solid var(--border); padding: 8px; overflow: auto; }
+    nav.side button {
+      display: flex; width: 100%; align-items: center; justify-content: space-between;
+      background: transparent; color: var(--text); border: 0; border-radius: 6px;
+      padding: 8px 10px; cursor: pointer; font: inherit; text-align: left;
+    }
+    nav.side button:hover { background: var(--bg-hover); }
+    nav.side button.active { background: var(--accent-dim); font-weight: 600; }
+    nav.side .n { color: var(--muted); font-variant-numeric: tabular-nums; font-size: 11px; }
+    main { overflow: auto; padding: 18px 20px 28px; min-width: 0; }
+    .view { display: none; }
+    .view.on { display: block; animation: fade .25s ease; }
+    @keyframes fade { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+    .cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(118px, 1fr)); gap: 10px; margin-bottom: 16px; }
+    .card {
+      background: var(--bg-card); border: 1px solid var(--border); border-radius: 10px;
+      padding: 12px 14px; box-shadow: var(--shadow);
+    }
+    .card .k { color: var(--muted); font-size: 11px; text-transform: uppercase; letter-spacing: .06em; }
+    .card .v { font-size: 22px; font-weight: 700; font-variant-numeric: tabular-nums; margin-top: 4px; }
+    .card.critical .v { color: var(--critical); }
+    .card.high .v { color: var(--high); }
+    .card.medium .v { color: var(--medium); }
+    h2 { font-size: 15px; margin: 0 0 10px; letter-spacing: .01em; }
+    .note {
+      background: var(--accent-dim); border: 1px solid var(--border); border-radius: 8px;
+      padding: 10px 12px; color: var(--text); margin-bottom: 14px; font-size: 12px;
+    }
+    .toolbar { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; align-items: center; }
+    input[type="search"], select {
+      background: var(--bg-card); color: var(--text); border: 1px solid var(--border);
+      border-radius: 6px; padding: 6px 10px; font: inherit; min-width: 160px;
+    }
+    table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+    th, td { text-align: left; padding: 8px 10px; border-bottom: 1px solid var(--border); vertical-align: top; }
+    th { color: var(--muted); font-weight: 600; font-size: 11px; text-transform: uppercase; letter-spacing: .04em; position: sticky; top: 0; background: var(--bg); }
+    tr:hover td { background: var(--bg-hover); cursor: pointer; }
+    .pill {
+      display: inline-block; padding: 1px 7px; border-radius: 999px; font-size: 10px; font-weight: 700;
+      letter-spacing: .04em; text-transform: uppercase;
+    }
+    .pill.critical { background: var(--critical); color: #111; }
+    .pill.high { background: var(--high); color: #111; }
+    .pill.medium { background: var(--medium); color: #111; }
+    .pill.low { background: var(--low); color: #111; }
+    .pill.info { background: var(--info); color: #111; }
+    .spark { font-family: "IBM Plex Mono", ui-monospace, monospace; letter-spacing: -1px; color: var(--accent); }
+    code {
+      font-family: "IBM Plex Mono", ui-monospace, monospace; font-size: 12px;
+      background: var(--bg); border: 1px solid var(--border); border-radius: 4px; padding: 0 4px;
+    }
+    .daybars {
+      display: flex; align-items: flex-end; gap: 3px; width: 100%; height: 88px;
+      background: var(--bg); border: 1px solid var(--border); border-radius: 8px; padding: 8px 10px;
+    }
+    .daybars i { flex: 1; background: var(--accent); border-radius: 2px 2px 0 0; min-height: 2px; opacity: .9; }
+    details.rec { margin-top: 4px; }
+    details.rec summary { cursor: pointer; color: var(--muted); font-size: 12px; }
+    .heat { display: grid; grid-template-columns: repeat(24, 1fr); gap: 2px; max-width: 640px; }
+    .heat i { display: block; aspect-ratio: 1; border-radius: 2px; background: var(--heat0); }
+    .heat i.h1 { background: var(--heat1); }
+    .heat i.h2 { background: var(--heat2); }
+    .heat i.h3 { background: var(--heat3); }
+    .heat i.h4 { background: var(--heat4); }
+    .detail {
+      background: var(--bg-card); border: 1px solid var(--border); border-radius: 10px;
+      padding: 14px; margin-top: 12px; box-shadow: var(--shadow);
+    }
+    .detail h3 { margin: 0 0 8px; font-size: 16px; }
+    .detail pre {
+      background: var(--bg); border: 1px solid var(--border); border-radius: 6px;
+      padding: 10px; overflow: auto; font-size: 12px;
+    }
+    .muted { color: var(--muted); }
+    .two { display: grid; grid-template-columns: 1.2fr .8fr; gap: 14px; }
+    .timeline {
+      position: relative; height: 56px; background: var(--bg-card);
+      border: 1px solid var(--border); border-radius: 8px; overflow: hidden; margin-bottom: 8px;
+    }
+    .timeline .bar {
+      position: absolute; bottom: 0; width: calc(100% / var(--n, 48));
+      background: var(--tl); opacity: .85; border-radius: 2px 2px 0 0;
+      transition: height .2s ease;
+    }
+    .timeline-labels { display: flex; justify-content: space-between; color: var(--muted); font-size: 11px; margin-bottom: 16px; }
+    .ep-lane {
+      position: relative; height: 28px; background: var(--bg);
+      border: 1px solid var(--border); border-radius: 6px; margin: 8px 0 12px; overflow: hidden;
+    }
+    .ep-lane span {
+      position: absolute; top: 4px; bottom: 4px; background: var(--accent);
+      border-radius: 3px; opacity: .75; min-width: 2px;
+    }
+    .rec { color: var(--text); }
+    .noise { color: var(--accent); font-variant-numeric: tabular-nums; white-space: nowrap; }
+    footer.site {
+      grid-column: 1 / -1; border-top: 1px solid var(--border);
+      padding: 12px 18px; color: var(--muted); font-size: 11px; background: var(--bg-elev);
+    }
+    @media (max-width: 900px) {
+      body { grid-template-columns: 1fr; grid-template-rows: 52px auto 1fr auto; }
+      nav.side { display: flex; gap: 4px; overflow-x: auto; border-right: 0; border-bottom: 1px solid var(--border); }
+      nav.side button { width: auto; white-space: nowrap; }
+      .two { grid-template-columns: 1fr; }
+    }
+  </style>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@500;700&family=IBM+Plex+Sans:wght@400;600;700&display=swap">
+</head>
+<body>
+  <header class="top">
+    <div class="brand">ALERTHUSH</div>
+    <div class="meta" id="meta"></div>
+    <div class="top-actions">
+      <button class="btn" id="themeBtn" type="button">Theme</button>
+    </div>
+  </header>
+  <nav class="side" id="nav"></nav>
+  <main>
+    <section class="view on" id="view-overview"></section>
+    <section class="view" id="view-findings"></section>
+    <section class="view" id="view-alerts"></section>
+    <section class="view" id="view-alert"></section>
+  </main>
+  <footer class="site" id="footer"></footer>
+  <script>
+    const DATA = {{.Payload}};
+    const bars = "▁▂▃▄▅▆▇█";
+    function spark(vals, w) {
+      if (!vals || !vals.length) return "";
+      const width = w || vals.length;
+      const sampled = [];
+      for (let i = 0; i < width; i++) {
+        const idx = Math.round(i * (vals.length - 1) / Math.max(width - 1, 1));
+        sampled.push(vals[idx] || 0);
+      }
+      const max = Math.max(0, ...sampled);
+      const scale = max > 1 ? max : 1;
+      return sampled.map(v => {
+        const x = Math.max(0, Math.min(1, v / scale));
+        return bars[Math.round(x * (bars.length - 1))];
+      }).join("");
+    }
+    function md(s) {
+      return esc(s).replace(/`([^`]+)`/g, "<code>$1</code>");
+    }
+    function recHTML(f) {
+      const head = f.recommendation || f.fix || "";
+      let html = `<div class="rec">${md(head)}</div>`;
+      if (f.details) html += `<details class="rec"><summary>Details</summary><div class="muted">${md(f.details)}</div></details>`;
+      return html;
+    }
+    function dayBars(vals) {
+      if (!vals || !vals.length) return "";
+      const max = Math.max(1, ...vals);
+      return `<div class="daybars">${vals.map((v,i) => {
+        const h = Math.max(2, Math.round(72 * (v || 0) / max));
+        return `<i style="height:${h}px" title="day ${i+1}: ${v||0} episodes"></i>`;
+      }).join("")}</div>`;
+    }
+    function heatCell(v, max) {
+      if (!max || v <= 0) return "h0";
+      const r = v / max;
+      if (r < 0.25) return "h1";
+      if (r < 0.5) return "h2";
+      if (r < 0.75) return "h3";
+      return "h4";
+    }
+    function pill(sev) {
+      return `<span class="pill ${sev}">${sev}</span>`;
+    }
+    function setTheme(t) {
+      document.documentElement.setAttribute("data-theme", t);
+      localStorage.setItem("alerthush-theme", t);
+    }
+    document.getElementById("themeBtn").onclick = () => {
+      const cur = document.documentElement.getAttribute("data-theme");
+      setTheme(cur === "dark" ? "light" : "dark");
+    };
+    setTheme(localStorage.getItem("alerthush-theme") || "dark");
+
+    const nav = [
+      { id: "overview", label: "Overview" },
+      { id: "findings", label: "Findings", n: DATA.findings.length },
+      { id: "alerts", label: "Alerts", n: DATA.alerts.length },
+    ];
+    const navEl = document.getElementById("nav");
+    nav.forEach(item => {
+      const b = document.createElement("button");
+      b.dataset.view = item.id;
+      b.innerHTML = `<span>${item.label}</span>` + (item.n != null ? `<span class="n">${item.n}</span>` : "");
+      if (item.id === "overview") b.classList.add("active");
+      b.onclick = () => show(item.id);
+      navEl.appendChild(b);
+    });
+
+    function show(id, alertName) {
+      document.querySelectorAll("nav.side button").forEach(b => {
+        b.classList.toggle("active", b.dataset.view === id || (id === "alert" && b.dataset.view === "alerts"));
+      });
+      document.querySelectorAll(".view").forEach(v => v.classList.remove("on"));
+      if (id === "alert") {
+        renderAlert(alertName);
+        document.getElementById("view-alert").classList.add("on");
+        location.hash = "alert/" + encodeURIComponent(alertName);
+      } else {
+        document.getElementById("view-" + id).classList.add("on");
+        location.hash = id;
+      }
+    }
+
+    document.getElementById("meta").innerHTML = `
+      <span><b>Source</b>${esc(DATA.source_url || "demo")}</span>
+      <span><b>Window</b>${esc(DATA.window.start_human || DATA.window.start)} → ${esc(DATA.window.end_human || DATA.window.end)}</span>
+      <span><b>Tool</b>${esc(DATA.tool_version)}</span>
+    `;
+    document.getElementById("footer").textContent =
+      (DATA.approx_note || "Episode counts are reconstructed from sampled ALERTS range queries.") +
+      " Suggested for / keep_firing_for backtests are approximations.";
+
+    function esc(s) {
+      return String(s == null ? "" : s).replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;","\"":"&quot;","'":"&#39;"}[c]));
+    }
+
+    function timelineHTML() {
+      const tl = DATA.timeline || [];
+      if (!tl.length) return "";
+      const max = Math.max(1, ...tl.map(p => p.count));
+      const bars = tl.map((p, i) => {
+        const h = Math.max(2, Math.round(48 * p.count / max));
+        return `<div class="bar" style="left:calc(${i} * 100% / ${tl.length});height:${h}px" title="${esc(p.t_human)}: ${p.count}"></div>`;
+      }).join("");
+      return `<h2>Episode timeline</h2>
+        <div class="timeline" style="--n:${tl.length}">${bars}</div>
+        <div class="timeline-labels"><span>${esc(DATA.window.start_human || "")}</span><span>${esc(DATA.window.end_human || "")}</span></div>`;
+    }
+
+    function renderOverview() {
+      const s = DATA.summary;
+      const by = s.by_severity || {};
+      let html = `<div class="cards">
+        <div class="card"><div class="k">Alerts</div><div class="v">${s.alerts}</div></div>
+        <div class="card"><div class="k">Episodes</div><div class="v">${s.episodes}</div></div>
+        <div class="card"><div class="k">Findings</div><div class="v">${s.findings}</div></div>
+        <div class="card critical"><div class="k">Critical</div><div class="v">${by.critical||0}</div></div>
+        <div class="card high"><div class="k">High</div><div class="v">${by.high||0}</div></div>
+        <div class="card medium"><div class="k">Medium</div><div class="v">${by.medium||0}</div></div>
+        <div class="card"><div class="k">Est. noise ↓</div><div class="v" style="font-size:16px">${esc(s.noise_reduction || "—")}</div></div>
+      </div>`;
+      if (DATA.window.history_short && DATA.window.history_note) {
+        html += `<div class="note">⚠ ${esc(DATA.window.history_note)}</div>`;
+      }
+      html += timelineHTML();
+      const top = DATA.alerts.filter(a => a.episodes > 0).slice(0, 8);
+      html += `<h2>Noisiest alerts</h2><table><thead><tr><th>Alert</th><th>Episodes</th><th>Share</th><th>Median</th><th>Spark</th></tr></thead><tbody>`;
+      top.forEach(a => {
+        html += `<tr onclick="show('alert','${esc(a.name)}')"><td>${esc(a.name)}</td><td>${a.episodes}</td><td>${Math.round(a.share*100)}%</td><td>${esc(a.median)}</td><td class="spark">${spark(a.spark, 16)}</td></tr>`;
+      });
+      html += `</tbody></table>`;
+      const sevOrder = ["critical","high","medium","low","info"];
+      const topF = DATA.findings.filter(f => sevOrder.indexOf(f.severity) <= 2).slice(0, 10);
+      html += `<h2 style="margin-top:18px">Top findings</h2><table><thead><tr><th>Sev</th><th>Finding</th><th>Alert</th><th>Recommendation</th><th>Noise ↓</th></tr></thead><tbody>`;
+      topF.forEach(f => {
+        const title = f.kind_title || f.title || f.kind;
+        html += `<tr onclick="show('alert','${esc(f.alert)}')"><td>${pill(f.severity)}</td><td>${esc(title)}</td><td>${esc(f.alert)}</td><td class="rec">${recHTML(f)}</td><td class="noise">${esc(f.noise_reduction || "—")}</td></tr>`;
+      });
+      html += `</tbody></table>`;
+      document.getElementById("view-overview").innerHTML = html;
+    }
+
+    let findFilter = { q: "", sev: "", kind: "" };
+    function renderFindings() {
+      let html = `<div class="toolbar">
+        <input type="search" id="fq" placeholder="Filter alert / evidence…" value="${esc(findFilter.q)}">
+        <select id="fsev"><option value="">All severities</option>${["critical","high","medium","low","info"].map(s=>`<option value="${s}" ${findFilter.sev===s?"selected":""}>${s}</option>`).join("")}</select>
+        <select id="fkind"><option value="">All kinds</option>${[...new Set(DATA.findings.map(f=>f.kind))].map(k=>`<option value="${k}" ${findFilter.kind===k?"selected":""}>${k}</option>`).join("")}</select>
+      </div><table><thead><tr><th>Sev</th><th>Finding</th><th>Alert</th><th>Evidence</th><th>Recommendation</th><th>Noise ↓</th></tr></thead><tbody>`;
+      DATA.findings.filter(f => {
+        if (findFilter.sev && f.severity !== findFilter.sev) return false;
+        if (findFilter.kind && f.kind !== findFilter.kind) return false;
+        if (findFilter.q) {
+          const q = findFilter.q.toLowerCase();
+          const hay = (f.alert + " " + f.evidence + " " + f.fix + " " + f.kind + " " + (f.kind_title||"")).toLowerCase();
+          if (!hay.includes(q)) return false;
+        }
+        return true;
+      }).forEach(f => {
+        const title = f.kind_title || f.title || f.kind;
+        html += `<tr onclick="show('alert','${esc(f.alert)}')"><td>${pill(f.severity)}</td><td>${esc(title)}</td><td>${esc(f.alert)}</td><td>${esc(f.evidence)}</td><td>${recHTML(f)}</td><td class="noise">${esc(f.noise_reduction || "—")}</td></tr>`;
+      });
+      html += `</tbody></table>`;
+      document.getElementById("view-findings").innerHTML = html;
+      document.getElementById("fq").oninput = e => { findFilter.q = e.target.value; renderFindings(); };
+      document.getElementById("fsev").onchange = e => { findFilter.sev = e.target.value; renderFindings(); };
+      document.getElementById("fkind").onchange = e => { findFilter.kind = e.target.value; renderFindings(); };
+    }
+
+    let alertFilter = "";
+    function renderAlerts() {
+      let html = `<div class="toolbar"><input type="search" id="aq" placeholder="Filter alerts…" value="${esc(alertFilter)}"></div>
+        <table><thead><tr><th>Alert</th><th>Episodes</th><th>Share</th><th>Card</th><th>Spark</th><th>Hourly heat</th></tr></thead><tbody>`;
+      DATA.alerts.filter(a => !alertFilter || a.name.toLowerCase().includes(alertFilter.toLowerCase())).forEach(a => {
+        const maxH = Math.max(0, ...(a.hourly || [0]));
+        const heat = (a.hourly || []).map(v => `<i class="${heatCell(v, maxH)}"></i>`).join("");
+        html += `<tr onclick="show('alert','${esc(a.name)}')"><td>${esc(a.name)}</td><td>${a.episodes}</td><td>${Math.round(a.share*100)}%</td><td>${a.cardinality}</td><td class="spark">${spark(a.spark, 14)}</td><td><div class="heat">${heat}</div></td></tr>`;
+      });
+      html += `</tbody></table>`;
+      document.getElementById("view-alerts").innerHTML = html;
+      document.getElementById("aq").oninput = e => { alertFilter = e.target.value; renderAlerts(); };
+    }
+
+    function episodeLane(marks) {
+      if (!marks || !marks.length) return "";
+      const spans = marks.slice(0, 200).map(m => {
+        const left = Math.max(0, Math.min(1, m.start)) * 100;
+        const right = Math.max(0, Math.min(1, m.end)) * 100;
+        const w = Math.max(0.2, right - left);
+        return `<span style="left:${left}%;width:${w}%"></span>`;
+      }).join("");
+      return `<h2 style="margin-top:14px">Episodes over window</h2><div class="ep-lane">${spans}</div>
+        <div class="timeline-labels"><span>${esc(DATA.window.start_human||"")}</span><span>${esc(DATA.window.end_human||"")}</span></div>`;
+    }
+
+    function renderAlert(name) {
+      const a = DATA.alerts.find(x => x.name === name);
+      const fs = DATA.findings.filter(f => f.alert === name);
+      if (!a) {
+        document.getElementById("view-alert").innerHTML = `<p class="muted">Alert not found. <button class="btn" onclick="show('alerts')">Back</button></p>`;
+        return;
+      }
+      const maxH = Math.max(0, ...(a.hourly || [0]));
+      const heat = (a.hourly || []).map(v => `<i class="${heatCell(v, maxH)}" title=""></i>`).join("");
+      let html = `<button class="btn" onclick="show('alerts')">← Alerts</button>
+        <div class="detail">
+          <h3>${esc(a.name)}</h3>
+          <p class="muted">Rule group ${esc(a.group || "—")} · Current for ${esc(a.for || "0s")} · Health ${esc(a.health || "—")} · Pending never fired: ${a.pending_never}</p>
+          <div class="cards" style="margin-top:12px">
+            <div class="card"><div class="k">Episodes</div><div class="v">${a.episodes}</div></div>
+            <div class="card"><div class="k">Share</div><div class="v">${Math.round(a.share*100)}%</div></div>
+            <div class="card"><div class="k">Median</div><div class="v" style="font-size:16px">${esc(a.median)}</div></div>
+            <div class="card"><div class="k">Cardinality</div><div class="v">${a.cardinality}</div></div>
+          </div>
+          ${episodeLane(a.episode_marks)}
+          <div class="two" style="margin-top:14px">
+            <div>
+              <h2>Daily episode counts</h2>
+              ${dayBars(a.spark)}
+              <p class="muted" style="margin-top:6px">Episodes per day across the analysis window</p>
+              <h2 style="margin-top:14px">Hour-of-day heatmap (UTC)</h2>
+              <div class="heat">${heat}</div>
+              <p class="muted" style="margin-top:6px">Hours 0–23</p>
+            </div>
+            <div>
+              <h2>Top offenders</h2>
+              <table><thead><tr><th>Labels</th><th>Eps</th></tr></thead><tbody>
+              ${(a.offenders||[]).map(o=>`<tr><td>${esc(o.labels)}</td><td>${o.episodes}</td></tr>`).join("") || "<tr><td colspan=2 class=muted>None</td></tr>"}
+              </tbody></table>
+            </div>
+          </div>
+          ${a.expr ? `<h2 style="margin-top:14px">Expression</h2><pre>${esc(a.expr)}</pre>` : ""}
+          <h2 style="margin-top:14px">Findings</h2>
+          ${(fs.length ? fs.map(f => `<div style="margin-bottom:10px">${pill(f.severity)} <b>${esc(f.kind_title || f.kind)}</b><div>${esc(f.evidence)}</div><div>→ ${recHTML(f)}</div>${f.noise_reduction ? `<div class="noise">${esc(f.noise_reduction)}</div>` : ""}${f.detection_delay ? `<div class="muted">Detection delay: ${esc(f.detection_delay)}</div>` : ""}${f.snippet ? `<pre>${esc(f.snippet)}</pre>` : ""}${f.honest ? `<div class="muted">${md(f.honest)}</div>` : ""}</div>`).join("") : "<p class='muted'>No findings for this alert.</p>")}
+        </div>`;
+      document.getElementById("view-alert").innerHTML = html;
+    }
+
+    renderOverview();
+    renderFindings();
+    renderAlerts();
+
+    function route() {
+      const h = (location.hash || "#overview").slice(1);
+      if (h.startsWith("alert/")) show("alert", decodeURIComponent(h.slice(6)));
+      else if (["overview","findings","alerts"].includes(h)) show(h);
+      else show("overview");
+    }
+    window.addEventListener("hashchange", route);
+    route();
+  </script>
+</body>
+</html>

@@ -1,0 +1,118 @@
+version: 2
+
+project_name: alerthush
+
+before:
+  hooks:
+    - go mod tidy
+
+builds:
+  - id: alerthush
+    main: ./cmd/alerthush
+    binary: alerthush
+    ldflags:
+      - -s -w
+      - -X github.com/lvnnew/alerthush/internal/version.Version={{.Version}}
+      - -X github.com/lvnnew/alerthush/internal/version.Commit={{.ShortCommit}}
+      - -X github.com/lvnnew/alerthush/internal/version.Date={{.Date}}
+    env:
+      - CGO_ENABLED=0
+    goos:
+      - linux
+      - darwin
+      - windows
+    goarch:
+      - amd64
+      - arm64
+
+archives:
+  - id: default
+    formats: [tar.gz]
+    format_overrides:
+      - goos: windows
+        formats: [zip]
+    name_template: "{{ .ProjectName }}_{{ .Version }}_{{ .Os }}_{{ .Arch }}"
+    files:
+      - LICENSE
+      - README.md
+      - CHANGELOG.md
+      - examples/*
+
+checksum:
+  name_template: "{{ .ProjectName }}_{{ .Version }}_checksums.txt"
+  algorithm: sha256
+
+sboms:
+  - artifacts: archive
+
+changelog:
+  use: github
+  sort: asc
+  filters:
+    exclude:
+      - "^chore:\\s*release"
+      - "^Merge pull request"
+
+dockers:
+  - id: linux-amd64
+    goos: linux
+    goarch: amd64
+    ids: [alerthush]
+    image_templates:
+      - "ghcr.io/lvnnew/alerthush:{{ .Version }}-amd64"
+    dockerfile: Dockerfile
+    use: buildx
+    build_flag_templates:
+      - "--pull"
+      - "--platform=linux/amd64"
+      - "--label=org.opencontainers.image.title=alerthush"
+      - "--label=org.opencontainers.image.description=Find noisy Prometheus alerts from history"
+      - "--label=org.opencontainers.image.source=https://github.com/lvnnew/alerthush"
+      - "--label=org.opencontainers.image.version={{ .Version }}"
+      - "--label=org.opencontainers.image.revision={{ .FullCommit }}"
+      - "--label=org.opencontainers.image.licenses=Apache-2.0"
+
+  - id: linux-arm64
+    goos: linux
+    goarch: arm64
+    ids: [alerthush]
+    image_templates:
+      - "ghcr.io/lvnnew/alerthush:{{ .Version }}-arm64"
+    dockerfile: Dockerfile
+    use: buildx
+    build_flag_templates:
+      - "--pull"
+      - "--platform=linux/arm64"
+      - "--label=org.opencontainers.image.title=alerthush"
+      - "--label=org.opencontainers.image.description=Find noisy Prometheus alerts from history"
+      - "--label=org.opencontainers.image.source=https://github.com/lvnnew/alerthush"
+      - "--label=org.opencontainers.image.version={{ .Version }}"
+      - "--label=org.opencontainers.image.revision={{ .FullCommit }}"
+      - "--label=org.opencontainers.image.licenses=Apache-2.0"
+
+docker_manifests:
+  - name_template: "ghcr.io/lvnnew/alerthush:{{ .Version }}"
+    image_templates:
+      - "ghcr.io/lvnnew/alerthush:{{ .Version }}-amd64"
+      - "ghcr.io/lvnnew/alerthush:{{ .Version }}-arm64"
+  - name_template: "ghcr.io/lvnnew/alerthush:latest"
+    image_templates:
+      - "ghcr.io/lvnnew/alerthush:{{ .Version }}-amd64"
+      - "ghcr.io/lvnnew/alerthush:{{ .Version }}-arm64"
+
+release:
+  github:
+    owner: lvnnew
+    name: alerthush
+  draft: false
+  prerelease: auto
+  name_template: "v{{ .Version }}"
+  footer: |
+    ## Install
+
+    ```bash
+    curl -sL "https://github.com/lvnnew/alerthush/releases/download/v{{ .Version }}/alerthush_{{ .Version }}_linux_amd64.tar.gz" | tar xz
+    ./alerthush version
+    ```
+
+    Docker: `docker run --rm ghcr.io/lvnnew/alerthush:{{ .Version }} demo`
