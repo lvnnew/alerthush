@@ -1,2 +1,57 @@
 # alerthush
-Find noisy, flapping and dead Prometheus alerts from history and get concrete fixes
+
+Find noisy, flapping, always-on and dead Prometheus alerts from history — then get concrete, evidence-backed fixes. Point it at Prometheus; no extra storage.
+
+[![CI](https://img.shields.io/github/actions/workflow/status/lvnnew/alerthush/ci.yml?branch=main)](https://github.com/lvnnew/alerthush/actions)
+[![License](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE)
+[![Go](https://img.shields.io/badge/Go-1.23+-00ADD8?logo=go)](https://go.dev/)
+
+![Demo](assets/demo.png)
+
+## Install
+
+```bash
+# Go
+go install github.com/lvnnew/alerthush/cmd/alerthush@latest
+
+# Binary (Linux amd64) — after the first release
+VERSION=$(curl -sL -o /dev/null -w '%{url_effective}' https://github.com/lvnnew/alerthush/releases/latest | sed 's#.*/v##')
+curl -sL "https://github.com/lvnnew/alerthush/releases/download/v${VERSION}/alerthush_${VERSION}_linux_amd64.tar.gz" | tar xz
+./alerthush version
+
+# Docker
+docker run --rm ghcr.io/lvnnew/alerthush:latest demo
+```
+
+## Quickstart
+
+```bash
+alerthush demo
+alerthush scan --url http://localhost:9090 --window 14d -o snap.json
+alerthush findings --snapshot snap.json --fail-on high
+alerthush report --snapshot snap.json -o report.html
+```
+
+## Commands
+
+| Command | Description |
+|---------|-------------|
+| `scan` | Read-only collect of `ALERTS` history + rules API → JSON snapshot |
+| `top` | Noisiest alerts by firing episode count (with sparklines) |
+| `findings` | Hygiene findings with evidence and suggested fixes |
+| `explain <alert>` | Deep-dive one alert; optional `--patch` for a local rules diff |
+| `report` | Terminal summary; `-o` / `--html` writes a self-contained dashboard |
+| `demo` | Showcase against the embedded invented dataset |
+| `version` | Print version, commit, and build date |
+
+Persistent flags: `--snapshot/-s`, `--config/-c`, `--url`, `--format auto\|compact\|table\|json\|csv\|markdown`, `--fail-on`, `--wide`, `--no-color` / `NO_COLOR`, `--verbose/-v`.
+
+## Docs
+
+- [Authentication](docs/auth.md) · [Configuration](docs/configuration.md) · [CI gating](docs/ci-gating.md)
+- [Findings reference](docs/findings.md) · [HTML report](docs/report.md) · [Roadmap](docs/roadmap.md) · [FAQ](docs/faq.md)
+- [Changelog](CHANGELOG.md)
+
+## License
+
+Apache-2.0. **Not affiliated with the Prometheus authors, the CNCF, Grafana Labs, VictoriaMetrics, or any Prometheus-compatible vendor.**
