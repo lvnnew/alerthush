@@ -22,6 +22,7 @@ Recommendations for flapping / short-lived / noisy alerts suggest `for:` / `keep
 ### Live example
 
 ```bash
-alerthush findings -s examples/demo.json --kind flapping
-alerthush explain AcmeAPIHighLatency -s examples/demo.json
+alerthush demo
+alerthush findings -s /tmp/alerthush-demo.json --kind flapping
+alerthush explain AcmeAPIHighLatency -s /tmp/alerthush-demo.json
 ```
