@@ -87,7 +87,7 @@ func renderFindings(o output.Options, findings []analyze.Finding, res *analyze.R
 }
 
 func plainFindingRows(findings []analyze.Finding) ([]string, [][]string) {
-	h := []string{"severity", "kind", "alert", "evidence", "fix"}
+	h := []string{"severity", "finding", "alert", "evidence", "fix"}
 	var rows [][]string
 	for _, f := range findings {
 		fix := f.Fix
@@ -98,7 +98,11 @@ func plainFindingRows(findings []analyze.Finding) ([]string, [][]string) {
 		if alert == "" {
 			alert = f.Labels["metric"]
 		}
-		rows = append(rows, []string{string(f.Severity), string(f.Kind), alert, f.Evidence, fix})
+		title := f.Title
+		if title == "" {
+			title = analyze.KindTitle(f.Kind)
+		}
+		rows = append(rows, []string{string(f.Severity), title, alert, f.Evidence, fix})
 	}
 	return h, rows
 }

@@ -7,6 +7,7 @@ dist/
 /alerthush-report.html
 alerthush-snapshot.json
 snapshot.json
+examples/demo.json
 
 # Coverage
 coverage.out

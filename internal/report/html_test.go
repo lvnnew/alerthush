@@ -33,7 +33,7 @@ func TestWriteHTMLContainsDashboard(t *testing.T) {
 		t.Fatal(err)
 	}
 	html := buf.String()
-	for _, want := range []string{"ALERTHUSH", "AcmeAPIHighLatency", "data-theme", "Findings", "Theme"} {
+	for _, want := range []string{"ALERTHUSH", "AcmeAPIHighLatency", "data-theme", "Findings", "Theme", "Episode timeline", "footer", "noise_reduction"} {
 		if !strings.Contains(html, want) {
 			t.Fatalf("missing %q", want)
 		}

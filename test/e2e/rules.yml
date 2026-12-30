@@ -26,3 +26,12 @@ groups:
         expr: vector(1)
         labels:
           severity: none
+  - name: e2e.backfill
+    rules:
+      - alert: E2EBackfillFlap
+        expr: vector(0) > 1
+        for: 0s
+        labels:
+          severity: warning
+        annotations:
+          summary: "history backfilled in e2e; expr never fires live"

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"math"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -32,19 +33,26 @@ func New(opts Options) (*Client, error) {
 	if opts.URL == "" {
 		return nil, fmt.Errorf("prometheus URL is required")
 	}
-	raw := strings.TrimRight(opts.URL, "/")
-	u, err := url.Parse(raw)
+	u, _, err := ParseBaseURL(opts.URL)
 	if err != nil {
-		return nil, fmt.Errorf("parse URL: %w", err)
+		return nil, err
 	}
-	if u.Scheme == "" || u.Host == "" {
-		return nil, fmt.Errorf("invalid prometheus URL %q (need scheme and host)", opts.URL)
+	auth := opts.Auth
+	// Lift URL userinfo into basic auth, then strip credentials from the base URL.
+	if u.User != nil {
+		if auth.BasicUser == "" {
+			auth.BasicUser = u.User.Username()
+			if p, ok := u.User.Password(); ok {
+				auth.BasicPassword = p
+			}
+		}
+		u.User = nil
 	}
 	timeout := opts.Timeout
 	if timeout == 0 {
 		timeout = 60 * time.Second
 	}
-	rt, err := opts.Auth.roundTripper(http.DefaultTransport)
+	rt, err := auth.roundTripper(http.DefaultTransport)
 	if err != nil {
 		return nil, err
 	}
@@ -57,6 +65,14 @@ func New(opts Options) (*Client, error) {
 		http:   &http.Client{Timeout: timeout, Transport: rt},
 		gentle: gentle,
 	}, nil
+}
+
+// BaseURL returns the credential-free base URL.
+func (c *Client) BaseURL() string {
+	if c == nil || c.base == nil {
+		return ""
+	}
+	return c.base.String()
 }
 
 // Sample is a single timestamped value.
@@ -424,6 +440,9 @@ func parseSample(pair []any) (time.Time, float64, error) {
 	var val float64
 	switch v := pair[1].(type) {
 	case string:
+		if strings.EqualFold(v, "NaN") || strings.EqualFold(v, "+Inf") || strings.EqualFold(v, "-Inf") {
+			return time.Time{}, 0, fmt.Errorf("non-finite sample")
+		}
 		f, err := strconv.ParseFloat(v, 64)
 		if err != nil {
 			return time.Time{}, 0, err
@@ -433,6 +452,10 @@ func parseSample(pair []any) (time.Time, float64, error) {
 		val = v
 	default:
 		return time.Time{}, 0, fmt.Errorf("bad value type %T", pair[1])
+	}
+	if math.IsNaN(val) || math.IsInf(val, 0) {
+		// Stale markers / NaNs end an alert episode; skip the point.
+		return time.Time{}, 0, fmt.Errorf("non-finite sample")
 	}
 	sec := int64(ts)
 	nsec := int64((ts - float64(sec)) * 1e9)
@@ -466,18 +489,80 @@ func truncate(s string, n int) string {
 	return s[:n] + "…"
 }
 
-// SuggestStep picks a sampling step for a window (balance fidelity vs load).
-func SuggestStep(window time.Duration) time.Duration {
+// SuggestStep picks a sampling step for a window.
+// evalInterval, when >0, caps the step so flaps shorter than evaluation are visible.
+// Step is never larger than 1m when an evaluation interval is known, and is aligned
+// to a fixed boundary-friendly duration.
+func SuggestStep(window, evalInterval time.Duration) time.Duration {
+	var step time.Duration
 	switch {
 	case window <= 6*time.Hour:
-		return 15 * time.Second
+		step = 15 * time.Second
 	case window <= 48*time.Hour:
-		return time.Minute
+		step = 30 * time.Second
 	case window <= 14*24*time.Hour:
-		return 2 * time.Minute
+		step = time.Minute
 	case window <= 30*24*time.Hour:
-		return 5 * time.Minute
+		step = time.Minute
 	default:
-		return 10 * time.Minute
+		step = time.Minute
 	}
+	if evalInterval > 0 {
+		if evalInterval < step {
+			step = evalInterval
+		}
+		// Never sample coarser than 1m when we know eval interval.
+		if step > time.Minute {
+			step = time.Minute
+		}
+		// Prefer not going finer than eval (wastes queries); allow equal.
+		if step < evalInterval && evalInterval <= time.Minute {
+			step = evalInterval
+		}
+	}
+	return alignStep(step)
+}
+
+func alignStep(step time.Duration) time.Duration {
+	candidates := []time.Duration{
+		15 * time.Second,
+		30 * time.Second,
+		time.Minute,
+		2 * time.Minute,
+		5 * time.Minute,
+	}
+	for _, c := range candidates {
+		if step <= c {
+			return c
+		}
+	}
+	return time.Minute
+}
+
+// AlignTime floors t to a step boundary (UTC unix).
+func AlignTime(t time.Time, step time.Duration) time.Time {
+	if step <= 0 {
+		return t.UTC()
+	}
+	sec := t.UTC().Unix()
+	s := int64(step / time.Second)
+	if s <= 0 {
+		return t.UTC()
+	}
+	return time.Unix(sec-sec%s, 0).UTC()
+}
+
+// MinEvalInterval returns the smallest rule-group interval (seconds → duration).
+func MinEvalInterval(groups []RuleGroup) time.Duration {
+	var min time.Duration
+	for _, g := range groups {
+		if g.Interval <= 0 {
+			continue
+		}
+		d := time.Duration(g.Interval * float64(time.Second))
+		if min == 0 || d < min {
+			min = d
+		}
+	}
+	return min
 }

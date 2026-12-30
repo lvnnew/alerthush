@@ -47,7 +47,7 @@ func newScanCmd() *cobra.Command {
 			}
 			o := outOpts()
 			output.PrintHeader(o, "scan")
-			output.PrintMuted(o, fmt.Sprintf("url=%s window=%s", url, win))
+			output.PrintMuted(o, fmt.Sprintf("url=%s window=%s", prom.RedactURL(url), win))
 
 			snap, err := snapshot.Scan(cmd.Context(), snapshot.ScanOptions{
 				URL:             url,

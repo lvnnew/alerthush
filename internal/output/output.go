@@ -307,7 +307,7 @@ func padRight(s string, width int) string {
 
 // FindingsRows builds table rows for findings.
 func FindingsRows(findings []analyze.Finding, color bool) (header []string, rows [][]string) {
-	header = []string{"SEV", "KIND", "ALERT", "EVIDENCE", "FIX"}
+	header = []string{"SEV", "FINDING", "ALERT", "EVIDENCE", "FIX"}
 	for _, f := range findings {
 		sev := string(f.Severity)
 		if color {
@@ -323,7 +323,11 @@ func FindingsRows(findings []analyze.Finding, color bool) (header []string, rows
 		if alert == "" {
 			alert = f.Labels["metric"]
 		}
-		rows = append(rows, []string{sev, string(f.Kind), alert, f.Evidence, fix})
+		title := f.Title
+		if title == "" {
+			title = analyze.KindTitle(f.Kind)
+		}
+		rows = append(rows, []string{sev, title, alert, f.Evidence, fix})
 	}
 	return header, rows
 }
@@ -358,11 +362,5 @@ func formatShortDur(d time.Duration) string {
 	if d <= 0 {
 		return "-"
 	}
-	if d < time.Minute {
-		return fmt.Sprintf("%ds", int(d.Seconds()))
-	}
-	if d < time.Hour {
-		return fmt.Sprintf("%dm", int(d.Minutes()))
-	}
-	return fmt.Sprintf("%dh%dm", int(d.Hours()), int(d.Minutes())%60)
+	return analyze.HumanDuration(d)
 }
