@@ -35,13 +35,18 @@ func newTopCmd() *cobra.Command {
 				if n <= 0 || n > len(stats) {
 					n = len(stats)
 				}
-				return output.WriteJSON(o.Writer, stats[:n])
+				if err := output.WriteJSON(o.Writer, stats[:n]); err != nil {
+					return err
+				}
 			case output.FormatCSV, output.FormatMarkdown:
 				h, rows := output.TopRows(stats, limit, false)
 				if o.Format == output.FormatCSV {
-					return output.WriteCSV(o.Writer, h, rows)
+					if err := output.WriteCSV(o.Writer, h, rows); err != nil {
+						return err
+					}
+				} else if err := output.WriteMarkdownTable(o.Writer, h, rows); err != nil {
+					return err
 				}
-				return output.WriteMarkdownTable(o.Writer, h, rows)
 			default:
 				output.PrintHeader(o, "top")
 				if res.Window.HistoryShort && res.Window.HistoryNote != "" {
@@ -50,11 +55,11 @@ func newTopCmd() *cobra.Command {
 				h, rows := output.TopRows(stats, limit, o.ColorEnabled())
 				if len(rows) == 0 {
 					_, _ = fmt.Fprintln(os.Stdout, "No firing episodes in window.")
-					return nil
+				} else {
+					output.PrintTable(o, h, rows)
 				}
-				output.PrintTable(o, h, rows)
-				return nil
 			}
+			return maybeFailOn(res.Findings)
 		},
 	}
 	cmd.Flags().IntVar(&limit, "limit", 15, "max alerts to show")

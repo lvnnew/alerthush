@@ -55,7 +55,7 @@ func newExplainCmd() *cobra.Command {
 
 			output.PrintHeader(o, "explain "+st.AlertName)
 			_, _ = fmt.Fprintf(os.Stdout, "episodes=%d  share=%.0f%%  median=%s  p75=%s  label_sets=%d  pending_never=%d\n",
-				len(st.Episodes), st.ShareFiring*100, st.MedianDuration, st.P75Duration, st.DistinctSets, st.PendingNever)
+				len(st.Episodes), st.ShareFiring*100, analyze.HumanDuration(st.MedianDuration), analyze.HumanDuration(st.P75Duration), st.DistinctSets, st.PendingNever)
 			if len(st.DailySpark) > 0 {
 				_, _ = fmt.Fprintf(os.Stdout, "spark  %s\n", output.Sparkline(st.DailySpark, min(28, len(st.DailySpark))))
 			}

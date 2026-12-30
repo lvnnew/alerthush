@@ -19,9 +19,10 @@ var DefaultIgnoreAlertNames = []string{
 
 // Thresholds control finding detection.
 type Thresholds struct {
-	// Flapping: min episode count and max median duration.
+	// Flapping: min episode count, max median duration, and max median gap.
 	FlapMinEpisodes int           `yaml:"flap_min_episodes" json:"flap_min_episodes"`
 	FlapMaxMedian   time.Duration `yaml:"flap_max_median" json:"flap_max_median"`
+	FlapMaxGap      time.Duration `yaml:"flap_max_gap" json:"flap_max_gap"`
 	// AlwaysFiring: min share of window spent firing.
 	AlwaysFiringShare float64 `yaml:"always_firing_share" json:"always_firing_share"`
 	// ShortLived: max median episode duration.
@@ -42,6 +43,7 @@ func Defaults() Thresholds {
 	return Thresholds{
 		FlapMinEpisodes:      8,
 		FlapMaxMedian:        10 * time.Minute,
+		FlapMaxGap:           30 * time.Minute,
 		AlwaysFiringShare:    0.85,
 		ShortLivedMedian:     5 * time.Minute,
 		ShortLivedMinEps:     5,
@@ -91,6 +93,9 @@ func mergeThresholds(t *Thresholds, base Thresholds) {
 	}
 	if t.FlapMaxMedian == 0 {
 		t.FlapMaxMedian = base.FlapMaxMedian
+	}
+	if t.FlapMaxGap == 0 {
+		t.FlapMaxGap = base.FlapMaxGap
 	}
 	if t.AlwaysFiringShare == 0 {
 		t.AlwaysFiringShare = base.AlwaysFiringShare

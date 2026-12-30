@@ -53,11 +53,14 @@ func TestQueryRangeChunksAndMerges(t *testing.T) {
 }
 
 func TestSuggestStep(t *testing.T) {
-	if SuggestStep(time.Hour) != 15*time.Second {
+	if SuggestStep(time.Hour, 0) != 15*time.Second {
 		t.Fatal("short window")
 	}
-	if SuggestStep(14*24*time.Hour) != 2*time.Minute {
-		t.Fatal("14d window")
+	if SuggestStep(14*24*time.Hour, 15*time.Second) != 15*time.Second {
+		t.Fatalf("14d with 15s eval: %s", SuggestStep(14*24*time.Hour, 15*time.Second))
+	}
+	if SuggestStep(14*24*time.Hour, time.Minute) != time.Minute {
+		t.Fatal("14d with 1m eval")
 	}
 }
 

@@ -3,9 +3,7 @@ package snapshot
 import (
 	"context"
 	"fmt"
-	"regexp"
 	"sort"
-	"strings"
 	"time"
 
 	"github.com/lvnnew/alerthush/internal/prom"
@@ -21,18 +19,14 @@ type ScanOptions struct {
 	Gentle time.Duration
 	// SkipMetricCheck skips probing whether rule metrics exist.
 	SkipMetricCheck bool
+	// MaxMetricProbes bounds how many distinct metrics we probe (0 = 200).
+	MaxMetricProbes int
 }
-
-var metricNameRe = regexp.MustCompile(`([a-zA-Z_:][a-zA-Z0-9_:]*)`)
 
 // Scan collects rules + ALERTS history into a Snapshot.
 func Scan(ctx context.Context, opts ScanOptions) (*Snapshot, error) {
 	if opts.Window <= 0 {
 		opts.Window = 14 * 24 * time.Hour
-	}
-	step := opts.Step
-	if step <= 0 {
-		step = prom.SuggestStep(opts.Window)
 	}
 	client, err := prom.New(prom.Options{
 		URL:    opts.URL,
@@ -42,6 +36,7 @@ func Scan(ctx context.Context, opts ScanOptions) (*Snapshot, error) {
 	if err != nil {
 		return nil, err
 	}
+	safeURL := client.BaseURL()
 
 	end := time.Now().UTC()
 	start := end.Add(-opts.Window)
@@ -54,11 +49,50 @@ func Scan(ctx context.Context, opts ScanOptions) (*Snapshot, error) {
 	}
 	warnings = append(warnings, warn...)
 
+	eval := prom.MinEvalInterval(groups)
+	step := opts.Step
+	if step <= 0 {
+		step = prom.SuggestStep(opts.Window, eval)
+	}
+	if eval > 0 && step > eval {
+		notes = append(notes, fmt.Sprintf(
+			"Sampling step %s is coarser than rule evaluation interval %s — short flaps may be under-counted.",
+			step, eval,
+		))
+	}
+	if eval > 0 && step > time.Minute {
+		notes = append(notes, fmt.Sprintf(
+			"Sampling step %s exceeds 1m while evaluation is %s; capping fidelity may hide flapping.",
+			step, eval,
+		))
+	}
+
+	// Align window to step boundaries for stable sampling.
+	start = prom.AlignTime(start, step)
+	end = prom.AlignTime(end, step)
+	if !end.After(start) {
+		end = start.Add(step)
+	}
+
 	series, warn, err := client.QueryRange(ctx, `ALERTS`, start, end, step)
 	if err != nil {
 		return nil, fmt.Errorf("query ALERTS: %w", err)
 	}
 	warnings = append(warnings, warn...)
+
+	// Cross-check with changes(ALERTS) / ALERTS_FOR_STATE when ALERTS looks empty but rules exist.
+	if len(series) == 0 {
+		if cross, w, err := client.QueryRange(ctx, `changes(ALERTS[5m]) > 0`, start, end, step); err == nil && len(cross) > 0 {
+			notes = append(notes, "ALERTS matrix was empty but changes(ALERTS[5m]) returned series — history may use stale markers; interpret episode counts cautiously.")
+			warnings = append(warnings, w...)
+		}
+		if state, w, err := client.QueryRange(ctx, `ALERTS_FOR_STATE`, start, end, step); err == nil && len(state) > 0 {
+			notes = append(notes, "ALERTS_FOR_STATE has samples while ALERTS range was empty — pending/for-state tracking exists; firing reconstruction may be incomplete.")
+			warnings = append(warnings, w...)
+			// Use FOR_STATE as a weak signal by synthesizing zero-length markers? Better leave as note only.
+			_ = state
+		}
+	}
 
 	var availableStart time.Time
 	for _, s := range series {
@@ -88,7 +122,7 @@ func Scan(ctx context.Context, opts ScanOptions) (*Snapshot, error) {
 
 	var missing []string
 	if !opts.SkipMetricCheck {
-		missing = findMissingMetrics(ctx, client, groups)
+		missing = findMissingMetrics(ctx, client, groups, opts.MaxMetricProbes)
 	}
 
 	buildInfo, _ := client.BuildInfo(ctx)
@@ -99,7 +133,7 @@ func Scan(ctx context.Context, opts ScanOptions) (*Snapshot, error) {
 		ToolVersion:   version.String(),
 		CreatedAt:     time.Now().UTC(),
 		Source: SourceMeta{
-			URL:       opts.URL,
+			URL:       safeURL,
 			BuildInfo: buildInfo,
 			Flags:     flags,
 		},
@@ -115,21 +149,27 @@ func Scan(ctx context.Context, opts ScanOptions) (*Snapshot, error) {
 		Rules:    groups,
 		Series:   series,
 		Missing:  missing,
-		Notes:    notes,
+		Notes:    dedupe(notes),
 		Warnings: dedupe(warnings),
 	}
 	return snap, nil
 }
 
-func findMissingMetrics(ctx context.Context, client *prom.Client, groups []prom.RuleGroup) []string {
+func findMissingMetrics(ctx context.Context, client *prom.Client, groups []prom.RuleGroup, maxProbes int) []string {
+	if maxProbes <= 0 {
+		maxProbes = 200
+	}
 	seen := map[string]struct{}{}
-	var missing []string
+	var candidates []string
 	for _, g := range groups {
 		for _, r := range g.Rules {
 			if r.Type == "recording" {
 				continue
 			}
-			names := extractMetricNames(r.Query)
+			names, err := prom.ExtractMetricSelectors(r.Query)
+			if err != nil {
+				continue
+			}
 			for _, name := range names {
 				if isBuiltinMetric(name) {
 					continue
@@ -138,63 +178,40 @@ func findMissingMetrics(ctx context.Context, client *prom.Client, groups []prom.
 					continue
 				}
 				seen[name] = struct{}{}
-				ok, err := client.HasSeries(ctx, name)
-				if err != nil || ok {
-					continue
+				candidates = append(candidates, name)
+				if len(candidates) >= maxProbes {
+					break
 				}
-				missing = append(missing, name)
+			}
+			if len(candidates) >= maxProbes {
+				break
 			}
 		}
+		if len(candidates) >= maxProbes {
+			break
+		}
 	}
-	sort.Strings(missing)
+	sort.Strings(candidates)
+	present, err := client.HasSeriesBatch(ctx, candidates, 40)
+	if err != nil {
+		cache := prom.NewSeriesCache()
+		var missing []string
+		for _, name := range candidates {
+			ok, e := client.HasSeriesCached(ctx, cache, name)
+			if e != nil || ok {
+				continue
+			}
+			missing = append(missing, name)
+		}
+		return missing
+	}
+	var missing []string
+	for _, name := range candidates {
+		if !present[name] {
+			missing = append(missing, name)
+		}
+	}
 	return missing
-}
-
-func extractMetricNames(query string) []string {
-	// Strip strings and comments roughly, then pick identifier-like tokens that look like metrics.
-	q := query
-	// Remove quoted strings
-	q = regexp.MustCompile(`"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'`).ReplaceAllString(q, " ")
-	tokens := metricNameRe.FindAllString(q, -1)
-	funcs := map[string]struct{}{
-		"sum": {}, "min": {}, "max": {}, "avg": {}, "group": {}, "stddev": {}, "stdvar": {},
-		"count": {}, "count_values": {}, "bottomk": {}, "topk": {}, "quantile": {},
-		"abs": {}, "absent": {}, "absent_over_time": {}, "ceil": {}, "changes": {},
-		"clamp": {}, "clamp_max": {}, "clamp_min": {}, "day_of_month": {}, "day_of_week": {},
-		"days_in_month": {}, "delta": {}, "deriv": {}, "exp": {}, "floor": {},
-		"histogram_quantile": {}, "holt_winters": {}, "hour": {}, "idelta": {}, "increase": {},
-		"irate": {}, "label_join": {}, "label_replace": {}, "ln": {}, "log2": {}, "log10": {},
-		"minute": {}, "month": {}, "predict_linear": {}, "rate": {}, "resets": {}, "round": {},
-		"scalar": {}, "sgn": {}, "sort": {}, "sort_desc": {}, "sqrt": {}, "time": {},
-		"timestamp": {}, "vector": {}, "year": {}, "avg_over_time": {}, "min_over_time": {},
-		"max_over_time": {}, "sum_over_time": {}, "count_over_time": {}, "quantile_over_time": {},
-		"stddev_over_time": {}, "stdvar_over_time": {}, "last_over_time": {}, "present_over_time": {},
-		"acos": {}, "acosh": {}, "asin": {}, "asinh": {}, "atan": {}, "atanh": {}, "cos": {},
-		"cosh": {}, "sin": {}, "sinh": {}, "tan": {}, "tanh": {}, "deg": {}, "rad": {}, "pi": {},
-		"and": {}, "or": {}, "unless": {}, "on": {}, "ignoring": {}, "group_left": {}, "group_right": {},
-		"offset": {}, "bool": {}, "by": {}, "without": {}, "atan2": {},
-		"inf": {}, "nan": {},
-	}
-	seen := map[string]struct{}{}
-	var out []string
-	for _, t := range tokens {
-		if _, ok := funcs[strings.ToLower(t)]; ok {
-			continue
-		}
-		if strings.HasPrefix(t, "__") {
-			continue
-		}
-		// Skip pure numbers already excluded by regex; skip label-like short tokens cautiously.
-		if len(t) < 2 {
-			continue
-		}
-		if _, ok := seen[t]; ok {
-			continue
-		}
-		seen[t] = struct{}{}
-		out = append(out, t)
-	}
-	return out
 }
 
 func isBuiltinMetric(name string) bool {
@@ -202,7 +219,7 @@ func isBuiltinMetric(name string) bool {
 	case "ALERTS", "ALERTS_FOR_STATE", "up", "scrape_duration_seconds", "scrape_samples_scraped":
 		return true
 	default:
-		return strings.HasPrefix(name, "prometheus_") || strings.HasPrefix(name, "go_") || strings.HasPrefix(name, "process_")
+		return false
 	}
 }
 
