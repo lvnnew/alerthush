@@ -23,7 +23,7 @@ func TestGenerateDemoScale(t *testing.T) {
 	eps := 0
 	res := analyzeEpisodes(snap)
 	eps = res
-	if eps < 80 || eps > 600 {
+	if eps < 80 || eps > 800 {
 		t.Fatalf("episode estimate %d out of realistic band (want ~hundreds)", eps)
 	}
 }

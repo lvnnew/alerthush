@@ -82,7 +82,39 @@ func TestSuggestForBacktest(t *testing.T) {
 	if rec == nil {
 		t.Fatal("expected recommendation")
 	}
-	if rec.EpisodesAfter >= rec.EpisodesBefore {
-		t.Fatalf("expected reduction: before=%d after=%d suggested=%s", rec.EpisodesBefore, rec.EpisodesAfter, rec.SuggestedFor)
+	if !rec.SilencesAll {
+		t.Fatalf("uniform 3m episodes: raising for silences all; got %#v", rec)
+	}
+}
+
+func TestMedianGapIgnoresCrossSeriesInterleaving(t *testing.T) {
+	end := time.Date(2026, 1, 2, 0, 0, 0, 0, time.UTC)
+	start := end.Add(-24 * time.Hour)
+	step := time.Minute
+	mk := func(offset time.Duration) []prom.Sample {
+		var samples []prom.Sample
+		for i := 0; i < 6; i++ {
+			t0 := start.Add(offset + time.Duration(i)*4*time.Hour)
+			for s := t0; s.Before(t0.Add(5 * time.Minute)); s = s.Add(step) {
+				samples = append(samples, prom.Sample{T: s, V: 1})
+			}
+		}
+		return samples
+	}
+	snap := &snapshot.Snapshot{
+		Window: snapshot.WindowMeta{Start: start, End: end, Step: step, AvailableStart: start},
+		Rules:  []prom.RuleGroup{{Name: "g", Rules: []prom.Rule{{Name: "Multi", Type: "alerting"}}}},
+		Series: []prom.Series{
+			{Metric: map[string]string{"alertname": "Multi", "alertstate": "firing", "route": "/a"}, Values: mk(0)},
+			{Metric: map[string]string{"alertname": "Multi", "alertstate": "firing", "route": "/b"}, Values: mk(12 * time.Minute)},
+		},
+	}
+	stats := BuildStats(snap)
+	if len(stats) != 1 {
+		t.Fatalf("stats=%d", len(stats))
+	}
+	// Within each route gaps are ~4h; interleaved they would look like ~7–12m.
+	if stats[0].MedianGap < 3*time.Hour {
+		t.Fatalf("median gap %s looks like cross-series mixing", stats[0].MedianGap)
 	}
 }

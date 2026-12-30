@@ -24,47 +24,49 @@ func GenerateDemo(end time.Time) *Snapshot {
 
 	groups := demoRules()
 	var series []prom.Series
+	rng := newDemoRNG(0xA1E27F11)
 
-	// True flapping over ~18h: short on + short gaps (~60 episodes) — not a week of chatter.
-	flapEnd := start.Add(18 * time.Hour)
-	series = append(series, flapSparse("AcmeAPIHighLatency", map[string]string{"route": "/checkout", "service": "acme-api"}, start, flapEnd, step, 5*time.Minute, 12*time.Minute)...)
-	// Frequent/short-lived sibling route with long gaps (not flapping).
-	series = append(series, flapSparse("AcmeAPIHighLatency", map[string]string{"route": "/search", "service": "acme-api"}, start.Add(45*time.Minute), end, step, 6*time.Minute, 4*time.Hour)...)
+	// Mixed durations on /checkout: many short spikes + some long pages.
+	// Raising `for` to ~5m drops the shorts and keeps the longs.
+	series = append(series, mixedLatency("AcmeAPIHighLatency", map[string]string{"route": "/checkout", "service": "acme-api"}, start, end, step, rng, 1*time.Minute)...)
+	// Sibling route: fewer, longer, irregular episodes (not flapping).
+	series = append(series, irregular("AcmeAPIHighLatency", map[string]string{"route": "/search", "service": "acme-api"}, start.Add(45*time.Minute), end, step, rng, 8*time.Minute, 22*time.Minute, 3*time.Hour, 7*time.Hour)...)
 
-	// Frequent but not flapping: 10m episodes every 2h (~84 over 7d).
-	series = append(series, flapSparse("GlobexBatchLag", map[string]string{"job": "globex-batch"}, start, end, step, 10*time.Minute, 110*time.Minute)...)
+	// Frequent but not flapping: ~10m episodes with 1.5–3h gaps.
+	series = append(series, irregular("GlobexBatchLag", map[string]string{"job": "globex-batch"}, start, end, step, rng, 8*time.Minute, 14*time.Minute, 90*time.Minute, 3*time.Hour)...)
 
 	// Always-on (single long episode; sample at window step so merge stays contiguous).
 	series = append(series, solid("NorthwindDiskFull", map[string]string{"instance": "nw-db-01", "mount": "/data"}, start.Add(6*time.Hour), end, step)...)
 
-	// Noisy short flaps across a few pods (~20 each).
+	// Per-pod bursts with short recoveries: keep_firing_for merges WITHIN a pod.
+	// Cross-pod gaps must not be treated as recoveries of a single series.
 	for i := 1; i <= 3; i++ {
-		series = append(series, flapSparse("GlobexPodRestarts", map[string]string{"pod": fmt.Sprintf("globex-web-%d", i), "namespace": "globex"}, start.Add(time.Duration(i)*20*time.Minute), end, step, 5*time.Minute, 5*time.Hour)...)
+		series = append(series, bursty("GlobexPodRestarts", map[string]string{"pod": fmt.Sprintf("globex-web-%d", i), "namespace": "globex"}, start.Add(time.Duration(i)*37*time.Minute), end, step, rng)...)
 	}
 
 	// Occasional burns.
 	series = append(series, episodes("AcmeAPIErrorBudgetBurn", map[string]string{"service": "acme-api"}, start, end, step, [][2]time.Duration{
-		{2 * 24 * time.Hour, 45 * time.Minute},
-		{5 * 24 * time.Hour, 30 * time.Minute},
-		{9 * 24 * time.Hour, 70 * time.Minute},
-		{11 * 24 * time.Hour, 20 * time.Minute},
+		{2*24*time.Hour + 3*time.Hour, 45 * time.Minute},
+		{5*24*time.Hour + 11*time.Hour, 30 * time.Minute},
+		{6*24*time.Hour + 2*time.Hour, 70 * time.Minute},
 	})...)
 
-	// High cardinality (52 nodes, one short episode each — enough for detector).
+	// High cardinality (52 nodes, one short episode each, all inside the 7d window).
 	for i := 1; i <= 52; i++ {
-		off := time.Duration((i*17)%13) * 24 * time.Hour
+		off := time.Duration(i%6)*24*time.Hour + time.Duration((i*3)%20)*time.Hour
+		dur := time.Duration(8+(i%11)) * time.Minute
 		series = append(series, episodes("StarkIndustriesHighCPU", map[string]string{"instance": fmt.Sprintf("stark-node-%02d", i), "cluster": "stark-prod"}, start, end, step, [][2]time.Duration{
-			{off, 15 * time.Minute},
+			{off, dur},
 		})...)
 	}
 
 	// Varied day/night pattern for InitechQueueDepth.
 	series = append(series, dayNight("InitechQueueDepth", map[string]string{"queue": "orders"}, start, end, step)...)
 
-	// Short-lived spikes (~25 episodes).
-	series = append(series, flapSparse("UmbrellaProbeLatency", map[string]string{"probe": "eu-west"}, start, end, step, 3*time.Minute, 6*time.Hour)...)
+	// Short-lived spikes with mixed lengths so `for` can drop the shortest.
+	series = append(series, mixedLatency("UmbrellaProbeLatency", map[string]string{"probe": "eu-west"}, start, end, step, rng, 0)...)
 
-	// Pending never fired.
+	// Pending never fired (0 firing episodes — must not appear as a top offender).
 	series = append(series, pendingOnly("AcmeAPIHighLatency", map[string]string{"route": "/admin", "service": "acme-api"}, start.Add(3*24*time.Hour), step, 4*time.Minute)...)
 
 	// Watchdog (ignored by default) — sparse always-on markers.
@@ -118,7 +120,7 @@ func demoRules() []prom.RuleGroup {
 	}
 	return []prom.RuleGroup{
 		{Name: "acme.api", File: "/etc/prometheus/rules/acme.yml", Interval: 30, Rules: []prom.Rule{
-			mk("AcmeAPIHighLatency", "", "", `histogram_quantile(0.99, sum(rate(acme_http_request_duration_seconds_bucket[5m])) by (le, route)) > 0.8`, 0,
+			mk("AcmeAPIHighLatency", "", "", `histogram_quantile(0.99, sum(rate(acme_http_request_duration_seconds_bucket[5m])) by (le, route)) > 0.8`, 60,
 				map[string]string{"severity": "warning", "team": "acme-api"}, map[string]string{"summary": "Acme API p99 latency high"}, "ok", ""),
 			mk("AcmeAPIErrorBudgetBurn", "", "", `acme_slo_burn_rate > 2`, 300,
 				map[string]string{"severity": "critical", "team": "acme-api"}, map[string]string{"runbook_url": "https://runbooks.example.invalid/acme-burn"}, "ok", ""),
@@ -196,24 +198,98 @@ func solid(alert string, labels map[string]string, start, end time.Time, step ti
 	return []prom.Series{{Metric: metric(alert, "firing", labels), Values: vals}}
 }
 
-func flapSparse(alert string, labels map[string]string, start, end time.Time, step, on, off time.Duration) []prom.Series {
+type demoRNG struct{ s uint64 }
+
+func newDemoRNG(seed uint64) *demoRNG { return &demoRNG{s: seed} }
+
+func (r *demoRNG) next() uint64 {
+	r.s = r.s*6364136223846793005 + 1442695040888963407
+	return r.s
+}
+
+func (r *demoRNG) dur(min, max time.Duration) time.Duration {
+	if max <= min {
+		return min
+	}
+	span := uint64(max - min)
+	return min + time.Duration(r.next()%span)
+}
+
+func (r *demoRNG) chance(pct int) bool {
+	return int(r.next()%100) < pct
+}
+
+func mixedLatency(alert string, labels map[string]string, start, end time.Time, step time.Duration, rng *demoRNG, pendingFor time.Duration) []prom.Series {
+	var fire, pend []prom.Sample
+	t := start.Add(rng.dur(10*time.Minute, 80*time.Minute))
+	for t.Before(end) {
+		var on time.Duration
+		if rng.chance(35) {
+			on = rng.dur(16*time.Minute, 42*time.Minute) // survives a 5–10m for
+		} else {
+			on = rng.dur(2*time.Minute, 4*time.Minute+step) // dropped by ~5m for
+		}
+		if pendingFor > 0 {
+			for p := t; p.Before(t.Add(pendingFor)) && p.Before(end); p = p.Add(step) {
+				pend = append(pend, prom.Sample{T: p, V: 1})
+			}
+			t = t.Add(pendingFor)
+		}
+		en := t.Add(on)
+		if en.After(end) {
+			en = end
+		}
+		for s := t; s.Before(en); s = s.Add(step) {
+			fire = append(fire, prom.Sample{T: s, V: 1})
+		}
+		t = en.Add(rng.dur(50*time.Minute, 4*time.Hour))
+	}
+	out := []prom.Series{{Metric: metric(alert, "firing", labels), Values: fire}}
+	if len(pend) > 0 {
+		out = append(out, prom.Series{Metric: metric(alert, "pending", labels), Values: pend})
+	}
+	return out
+}
+
+func irregular(alert string, labels map[string]string, start, end time.Time, step time.Duration, rng *demoRNG, onMin, onMax, offMin, offMax time.Duration) []prom.Series {
+	var vals []prom.Sample
+	t := start.Add(rng.dur(0, offMin))
+	for t.Before(end) {
+		on := rng.dur(onMin, onMax)
+		en := t.Add(on)
+		if en.After(end) {
+			en = end
+		}
+		for s := t; s.Before(en); s = s.Add(step) {
+			vals = append(vals, prom.Sample{T: s, V: 1})
+		}
+		t = en.Add(rng.dur(offMin, offMax))
+	}
+	return []prom.Series{{Metric: metric(alert, "firing", labels), Values: vals}}
+}
+
+func bursty(alert string, labels map[string]string, start, end time.Time, step time.Duration, rng *demoRNG) []prom.Series {
 	var vals []prom.Sample
 	t := start
-	phaseOn := true
-	phaseEnd := start.Add(on)
 	for t.Before(end) {
-		if !t.Before(phaseEnd) {
-			phaseOn = !phaseOn
-			if phaseOn {
-				phaseEnd = t.Add(on)
+		n := 3 + int(rng.next()%3) // 3–5 fires in a burst
+		for i := 0; i < n && t.Before(end); i++ {
+			on := rng.dur(4*time.Minute, 8*time.Minute)
+			en := t.Add(on)
+			if en.After(end) {
+				en = end
+			}
+			for s := t; s.Before(en); s = s.Add(step) {
+				vals = append(vals, prom.Sample{T: s, V: 1})
+			}
+			if i < n-1 {
+				// Longer than 2× demo step (4m) so sampling does not glue the burst,
+				// short enough that keep_firing_for can merge within the pod.
+				t = en.Add(rng.dur(6*time.Minute, 10*time.Minute))
 			} else {
-				phaseEnd = t.Add(off)
+				t = en.Add(rng.dur(5*time.Hour, 9*time.Hour))
 			}
 		}
-		if phaseOn {
-			vals = append(vals, prom.Sample{T: t, V: 1})
-		}
-		t = t.Add(step)
 	}
 	return []prom.Series{{Metric: metric(alert, "firing", labels), Values: vals}}
 }

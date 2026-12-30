@@ -135,6 +135,113 @@ spec:
 	}
 }
 
+func TestMultilineExprInsertsAfterFullValue(t *testing.T) {
+	cases := []struct {
+		name string
+		raw  string
+	}{
+		{"literal", `groups:
+  - name: g
+    rules:
+      - alert: Multi
+        expr: |
+          sum(rate(x[5m]))
+            > 0.8
+        labels:
+          severity: warning
+`},
+		{"folded", `groups:
+  - name: g
+    rules:
+      - alert: Multi
+        expr: >
+          sum(rate(x[5m]))
+          > 0.8
+        labels:
+          severity: warning
+`},
+		{"quoted", `groups:
+  - name: g
+    rules:
+      - alert: Multi
+        expr: "sum(rate(x[5m]))
+          > 0.8"
+        labels:
+          severity: warning
+`},
+		{"plain", `groups:
+  - name: g
+    rules:
+      - alert: Multi
+        expr: sum(rate(x[5m]))
+          > 0.8
+        labels:
+          severity: warning
+`},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			updated, err := applyInPlace([]byte(tc.raw), "Multi", "", 10*time.Minute, 0)
+			if err != nil {
+				t.Fatal(err)
+			}
+			s := string(updated)
+			if strings.Contains(s, "expr: |\n        for:") || strings.Contains(s, "expr: >\n        for:") {
+				t.Fatalf("for inserted inside expr block:\n%s", s)
+			}
+			if !strings.Contains(s, "for: 10m") {
+				t.Fatalf("missing for:\n%s", s)
+			}
+			if err := verifyPatch([]byte(tc.raw), updated, "Multi", "", 10*time.Minute, 0); err != nil {
+				t.Fatal(err)
+			}
+		})
+	}
+}
+
+func TestPatchPreservesCRLF(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "rules.yml")
+	raw := "groups:\r\n  - name: g\r\n    rules:\r\n      - alert: CRLFAlert\r\n        expr: up == 0\r\n        labels:\r\n          severity: warning\r\n"
+	if err := os.WriteFile(path, []byte(raw), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	res, err := SuggestForFile(path, "CRLFAlert", 5*time.Minute, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(res.Unified, "\r\n") {
+		t.Fatalf("expected CRLF patch:\n%q", res.Unified)
+	}
+	run := func(args ...string) {
+		t.Helper()
+		cmd := exec.Command(args[0], args[1:]...)
+		cmd.Dir = dir
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("%v: %s", err, out)
+		}
+	}
+	run("git", "init")
+	run("git", "config", "core.autocrlf", "false")
+	run("git", "add", "rules.yml")
+	run("git", "-c", "user.email=t@t", "-c", "user.name=t", "commit", "-m", "init")
+	diffPath := filepath.Join(dir, "p.diff")
+	if err := os.WriteFile(diffPath, []byte(res.Unified), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	run("git", "apply", "p.diff")
+	patched, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(patched), "\r\n") {
+		t.Fatal("CRLF not preserved")
+	}
+	if !strings.Contains(string(patched), "for: 5m") {
+		t.Fatalf("%s", patched)
+	}
+}
+
 func TestFlowStyleAlert(t *testing.T) {
 	raw := "groups:\n- name: g\n  rules:\n  - {alert: FlowAlert, expr: up==0}\n"
 	updated, err := applyInPlace([]byte(raw), "FlowAlert", "", 5*time.Minute, 0)

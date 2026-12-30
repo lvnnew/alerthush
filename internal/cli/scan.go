@@ -79,6 +79,9 @@ func newScanCmd() *cobra.Command {
 			for _, n := range snap.Notes {
 				output.PrintNote(o, n)
 			}
+			for _, w := range snap.Warnings {
+				output.PrintNote(o, w)
+			}
 			return nil
 		},
 	}

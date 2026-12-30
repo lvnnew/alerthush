@@ -12,6 +12,7 @@ import (
 
 var (
 	flagSnapshot string
+	flagDemo     bool
 	flagConfig   string
 	flagFormat   string
 	flagFailOn   string
@@ -44,6 +45,7 @@ Examples:
 	}
 
 	root.PersistentFlags().StringVarP(&flagSnapshot, "snapshot", "s", "", "path to scan snapshot JSON (env: ALERTHUSH_SNAPSHOT)")
+	root.PersistentFlags().BoolVar(&flagDemo, "demo", false, "use the in-process demo snapshot (no temp file)")
 	root.PersistentFlags().StringVarP(&flagConfig, "config", "c", "", "analysis config YAML")
 	root.PersistentFlags().StringVar(&flagFormat, "format", "auto", "output format: auto|compact|table|json|csv|markdown")
 	root.PersistentFlags().StringVar(&flagFailOn, "fail-on", "", "exit 2 if any finding ≥ severity (critical|high|medium|low|info)")

@@ -49,6 +49,9 @@ func SuggestForFileOpts(path, alertName string, forDur, keepDur time.Duration, o
 	if err := validateYAML(updated); err != nil {
 		return nil, fmt.Errorf("patched YAML invalid: %w", err)
 	}
+	if err := verifyPatch(raw, updated, alertName, opts.Group, forDur, keepDur); err != nil {
+		return nil, fmt.Errorf("refusing patch: %w", err)
+	}
 	return &Result{
 		Path:    path,
 		Alert:   alertName,
@@ -93,7 +96,7 @@ func applyInPlace(raw []byte, alertName, group string, forDur, keepDur time.Dura
 		if doc.Kind == yaml.DocumentNode && len(doc.Content) > 0 {
 			root = doc.Content[0]
 		}
-		if t := findTarget(root, alertName, group); t != nil {
+		if t := findTarget(root, alertName, group, splitFileLines(raw)); t != nil {
 			tgt = t
 			break
 		}
@@ -102,7 +105,8 @@ func applyInPlace(raw []byte, alertName, group string, forDur, keepDur time.Dura
 		return nil, fmt.Errorf("alert %q not found", alertName)
 	}
 
-	lines := splitLinesKeep(string(raw))
+	nl := detectNewline(raw)
+	lines := splitFileLines(raw)
 	out := append([]string(nil), lines...)
 
 	if tgt.flow && (forDur > 0 && tgt.forLine == 0 || keepDur > 0 && tgt.keepLine == 0) {
@@ -131,7 +135,7 @@ func applyInPlace(raw []byte, alertName, group string, forDur, keepDur time.Dura
 	if forDur > 0 {
 		val := formatDur(forDur)
 		if tgt.forLine > 0 {
-			out[tgt.forLine-1] = replaceScalarValue(out[tgt.forLine-1], tgt.forCol, val)
+			out[tgt.forLine-1] = replaceScalarValue(stripCR(out[tgt.forLine-1]), tgt.forCol, val)
 		} else {
 			ins := tgt.indent + "for: " + val
 			out = insertLine(out, tgt.insertAfterLine, ins)
@@ -144,7 +148,7 @@ func applyInPlace(raw []byte, alertName, group string, forDur, keepDur time.Dura
 	if keepDur > 0 {
 		val := formatDur(keepDur)
 		if tgt.keepLine > 0 {
-			out[tgt.keepLine-1] = replaceScalarValue(out[tgt.keepLine-1], tgt.keepCol, val)
+			out[tgt.keepLine-1] = replaceScalarValue(stripCR(out[tgt.keepLine-1]), tgt.keepCol, val)
 		} else {
 			ins := tgt.indent + "keep_firing_for: " + val
 			out = insertLine(out, tgt.insertAfterLine, ins)
@@ -153,33 +157,37 @@ func applyInPlace(raw []byte, alertName, group string, forDur, keepDur time.Dura
 rebuild:
 
 	var b strings.Builder
+	endsWithNL := bytes.HasSuffix(raw, []byte("\n"))
 	for i, ln := range out {
 		b.WriteString(ln)
-		if i < len(out)-1 || strings.HasSuffix(string(raw), "\n") {
-			b.WriteByte('\n')
+		if i < len(out)-1 || endsWithNL {
+			b.WriteString(nl)
 		}
 	}
-	// Always end with newline for YAML friendliness if original had content.
 	res := b.String()
 	if !strings.HasSuffix(res, "\n") {
-		res += "\n"
+		res += nl
 	}
-	return []byte(res), nil
+	outBytes := []byte(res)
+	if err := verifyPatch(raw, outBytes, alertName, group, forDur, keepDur); err != nil {
+		return nil, fmt.Errorf("refusing patch: %w", err)
+	}
+	return outBytes, nil
 }
 
-func findTarget(root *yaml.Node, alertName, group string) *targetRule {
+func findTarget(root *yaml.Node, alertName, group string, lines []string) *targetRule {
 	if root == nil || root.Kind != yaml.MappingNode {
 		return nil
 	}
 	if spec := mapKey(root, "spec"); spec != nil {
-		if t := findInGroups(mapKey(spec, "groups"), alertName, group); t != nil {
+		if t := findInGroups(mapKey(spec, "groups"), alertName, group, lines); t != nil {
 			return t
 		}
 	}
-	return findInGroups(mapKey(root, "groups"), alertName, group)
+	return findInGroups(mapKey(root, "groups"), alertName, group, lines)
 }
 
-func findInGroups(groups *yaml.Node, alertName, group string) *targetRule {
+func findInGroups(groups *yaml.Node, alertName, group string, lines []string) *targetRule {
 	if groups == nil || groups.Kind != yaml.SequenceNode {
 		return nil
 	}
@@ -203,13 +211,13 @@ func findInGroups(groups *yaml.Node, alertName, group string) *targetRule {
 			if scalarValue(alertNode) != alertName {
 				continue
 			}
-			return buildTarget(r, alertNode)
+			return buildTarget(r, alertNode, lines)
 		}
 	}
 	return nil
 }
 
-func buildTarget(rule, alertNode *yaml.Node) *targetRule {
+func buildTarget(rule, alertNode *yaml.Node, lines []string) *targetRule {
 	t := &targetRule{
 		alertLine:       alertNode.Line,
 		insertAfterLine: alertNode.Line,
@@ -220,42 +228,184 @@ func buildTarget(rule, alertNode *yaml.Node) *targetRule {
 	if alertKey := keyNode(rule, "alert"); alertKey != nil && alertKey.Column > 1 {
 		t.indent = strings.Repeat(" ", alertKey.Column-1)
 	}
-	if forVal := mapKey(rule, "for"); forVal != nil {
+	if forKey := keyNode(rule, "for"); forKey != nil {
+		forVal := mapKey(rule, "for")
 		t.forLine = forVal.Line
 		t.forCol = forVal.Column
-		t.insertAfterLine = forVal.Line
-	} else if expr := mapKey(rule, "expr"); expr != nil {
-		t.insertAfterLine = lastLineOf(expr)
+		t.insertAfterLine = lastLineOfKeyValue(lines, forKey)
+	} else if exprKey := keyNode(rule, "expr"); exprKey != nil {
+		t.insertAfterLine = lastLineOfKeyValue(lines, exprKey)
 	}
-	if keepVal := mapKey(rule, "keep_firing_for"); keepVal != nil {
+	if keepKey := keyNode(rule, "keep_firing_for"); keepKey != nil {
+		keepVal := mapKey(rule, "keep_firing_for")
 		t.keepLine = keepVal.Line
 		t.keepCol = keepVal.Column
-		if keepVal.Line > t.insertAfterLine {
-			t.insertAfterLine = keepVal.Line
+		end := lastLineOfKeyValue(lines, keepKey)
+		if end > t.insertAfterLine {
+			t.insertAfterLine = end
 		}
 	}
 	return t
 }
 
-func lastLineOf(n *yaml.Node) int {
-	if n == nil {
+// lastLineOfKeyValue returns the 1-based last source line of the value for a mapping key.
+// yaml.v3 reports a block scalar's Line as the `key:` line, so `|` / `>` bodies,
+// folded/quoted continuations and trailing comments must be scanned in the source.
+func lastLineOfKeyValue(lines []string, key *yaml.Node) int {
+	if key == nil || key.Line < 1 || key.Line > len(lines) {
+		if key != nil {
+			return key.Line
+		}
 		return 0
 	}
-	max := n.Line
-	var walk func(*yaml.Node)
-	walk = func(x *yaml.Node) {
-		if x == nil {
-			return
+	keyLine := key.Line
+	keyIndent := key.Column - 1
+	if keyIndent < 0 {
+		keyIndent = 0
+	}
+	line := stripCR(lines[keyLine-1])
+	rest := ""
+	if idx := strings.Index(line, ":"); idx >= 0 {
+		rest = strings.TrimSpace(line[idx+1:])
+	}
+	if isBlockIndicator(rest) {
+		last := keyLine
+		for i := keyLine; i < len(lines); i++ {
+			ln := stripCR(lines[i])
+			if strings.TrimSpace(ln) == "" {
+				last = i + 1
+				continue
+			}
+			if leadingSpaces(ln) <= keyIndent {
+				break
+			}
+			last = i + 1
 		}
-		if x.Line > max {
-			max = x.Line
-		}
-		for _, c := range x.Content {
-			walk(c)
+		return last
+	}
+
+	last := keyLine
+	quote := byte(0)
+	if rest != "" {
+		switch rest[0] {
+		case '"', '\'':
+			quote = rest[0]
+			if quotedClosed(rest, quote) {
+				quote = 0
+			}
 		}
 	}
-	walk(n)
-	return max
+	for i := keyLine; i < len(lines); i++ {
+		ln := stripCR(lines[i])
+		trim := strings.TrimSpace(ln)
+		if quote != 0 {
+			last = i + 1
+			if closesQuote(ln, quote) {
+				quote = 0
+			}
+			continue
+		}
+		if trim == "" {
+			// Blank line ends a plain/quoted scalar.
+			break
+		}
+		if trim[0] == '#' && leadingSpaces(ln) <= keyIndent {
+			break
+		}
+		if leadingSpaces(ln) <= keyIndent {
+			break
+		}
+		last = i + 1
+	}
+	return last
+}
+
+func isBlockIndicator(rest string) bool {
+	rest = strings.TrimSpace(rest)
+	if i := strings.Index(rest, "#"); i >= 0 {
+		rest = strings.TrimSpace(rest[:i])
+	}
+	if rest == "" {
+		return false
+	}
+	if rest[0] != '|' && rest[0] != '>' {
+		return false
+	}
+	for i := 1; i < len(rest); i++ {
+		c := rest[i]
+		if c == '+' || c == '-' || (c >= '0' && c <= '9') {
+			continue
+		}
+		return false
+	}
+	return true
+}
+
+func quotedClosed(s string, quote byte) bool {
+	n := 0
+	esc := false
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		if quote == '"' && esc {
+			esc = false
+			continue
+		}
+		if quote == '"' && c == '\\' {
+			esc = true
+			continue
+		}
+		if quote == '\'' && c == '\'' && i+1 < len(s) && s[i+1] == '\'' {
+			i++
+			continue
+		}
+		if c == quote {
+			n++
+		}
+	}
+	return n > 0 && n%2 == 0
+}
+
+func closesQuote(s string, quote byte) bool {
+	esc := false
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		if quote == '"' && esc {
+			esc = false
+			continue
+		}
+		if quote == '"' && c == '\\' {
+			esc = true
+			continue
+		}
+		if quote == '\'' && c == '\'' && i+1 < len(s) && s[i+1] == '\'' {
+			i++
+			continue
+		}
+		if c == quote {
+			return true
+		}
+	}
+	return false
+}
+
+func leadingSpaces(s string) int {
+	n := 0
+	for _, r := range s {
+		if r == ' ' {
+			n++
+			continue
+		}
+		if r == '\t' {
+			n++
+			continue
+		}
+		break
+	}
+	return n
+}
+
+func stripCR(s string) string {
+	return strings.TrimSuffix(s, "\r")
 }
 
 func keyNode(m *yaml.Node, key string) *yaml.Node {
@@ -385,6 +535,10 @@ func unifiedDiff(path, oldS, newS string) string {
 	if i := strings.LastIndex(path, "/"); i >= 0 {
 		rel = path[i+1:]
 	}
+	nl := "\n"
+	if strings.Contains(oldS, "\r\n") {
+		nl = "\r\n"
+	}
 	oldLines := splitLines(oldS)
 	newLines := splitLines(newS)
 
@@ -417,22 +571,22 @@ func unifiedDiff(path, oldS, newS string) string {
 	}
 
 	var b strings.Builder
-	b.WriteString("--- a/" + rel + "\n")
-	b.WriteString("+++ b/" + rel + "\n")
+	b.WriteString("--- a/" + rel + nl)
+	b.WriteString("+++ b/" + rel + nl)
 	oldCount := hunkOldEnd - hunkOldStart
 	newCount := hunkNewEnd - hunkNewStart
-	b.WriteString(fmt.Sprintf("@@ -%d,%d +%d,%d @@\n", hunkOldStart+1, max(1, oldCount), hunkNewStart+1, max(1, newCount)))
+	b.WriteString(fmt.Sprintf("@@ -%d,%d +%d,%d @@%s", hunkOldStart+1, max(1, oldCount), hunkNewStart+1, max(1, newCount), nl))
 	for k := hunkOldStart; k < start; k++ {
-		b.WriteString(" " + oldLines[k] + "\n")
+		b.WriteString(" " + oldLines[k] + nl)
 	}
 	for k := start; k < oldTail; k++ {
-		b.WriteString("-" + oldLines[k] + "\n")
+		b.WriteString("-" + oldLines[k] + nl)
 	}
 	for k := start; k < newTail; k++ {
-		b.WriteString("+" + newLines[k] + "\n")
+		b.WriteString("+" + newLines[k] + nl)
 	}
 	for k := oldTail; k < hunkOldEnd; k++ {
-		b.WriteString(" " + oldLines[k] + "\n")
+		b.WriteString(" " + oldLines[k] + nl)
 	}
 	return b.String()
 }
@@ -442,6 +596,7 @@ func splitLines(s string) []string {
 		return nil
 	}
 	s = strings.ReplaceAll(s, "\r\n", "\n")
+	s = strings.ReplaceAll(s, "\r", "\n")
 	parts := strings.Split(s, "\n")
 	if len(parts) > 0 && parts[len(parts)-1] == "" {
 		parts = parts[:len(parts)-1]
@@ -449,8 +604,188 @@ func splitLines(s string) []string {
 	return parts
 }
 
-func splitLinesKeep(s string) []string {
-	return splitLines(s)
+func splitFileLines(raw []byte) []string {
+	return splitLines(string(raw))
+}
+
+func detectNewline(raw []byte) string {
+	if bytes.Contains(raw, []byte("\r\n")) {
+		return "\r\n"
+	}
+	return "\n"
+}
+
+func verifyPatch(oldRaw, newRaw []byte, alert, group string, forDur, keepDur time.Duration) error {
+	oldRules, err := collectRules(oldRaw)
+	if err != nil {
+		return err
+	}
+	newRules, err := collectRules(newRaw)
+	if err != nil {
+		return err
+	}
+	if len(oldRules) != len(newRules) {
+		return fmt.Errorf("rule count changed (%d → %d)", len(oldRules), len(newRules))
+	}
+	found := false
+	for i := range oldRules {
+		o, n := oldRules[i], newRules[i]
+		if o.group != n.group || o.alert != n.alert {
+			return fmt.Errorf("rule identity changed at index %d", i)
+		}
+		target := o.alert == alert && (group == "" || o.group == group)
+		if !target {
+			if !mapsEqual(o.keys, n.keys) {
+				return fmt.Errorf("unrelated rule %s/%s changed", o.group, o.alert)
+			}
+			continue
+		}
+		if found && group == "" {
+			// Multiple groups share the name and no group was specified: applyInPlace
+			// patches the first match; later matches must stay intact.
+			if !mapsEqual(o.keys, n.keys) {
+				return fmt.Errorf("duplicate alert %q in group %s was modified", alert, o.group)
+			}
+			continue
+		}
+		found = true
+		if o.keys["expr"] != n.keys["expr"] {
+			return fmt.Errorf("expr changed for %s", alert)
+		}
+		for k, v := range o.keys {
+			if k == "for" || k == "keep_firing_for" {
+				continue
+			}
+			if n.keys[k] != v {
+				return fmt.Errorf("key %q changed unexpectedly", k)
+			}
+		}
+		for k := range n.keys {
+			if _, ok := o.keys[k]; ok {
+				continue
+			}
+			if k != "for" && k != "keep_firing_for" {
+				return fmt.Errorf("unexpected new key %q", k)
+			}
+		}
+		if forDur > 0 && n.keys["for"] != formatDur(forDur) {
+			return fmt.Errorf("for=%q want %s", n.keys["for"], formatDur(forDur))
+		}
+		if keepDur > 0 && n.keys["keep_firing_for"] != formatDur(keepDur) {
+			return fmt.Errorf("keep_firing_for=%q want %s", n.keys["keep_firing_for"], formatDur(keepDur))
+		}
+	}
+	if !found {
+		return fmt.Errorf("alert %q missing after patch", alert)
+	}
+	return nil
+}
+
+type collectedRule struct {
+	group string
+	alert string
+	keys  map[string]string
+}
+
+func collectRules(raw []byte) ([]collectedRule, error) {
+	dec := yaml.NewDecoder(bytes.NewReader(raw))
+	var out []collectedRule
+	for {
+		var doc yaml.Node
+		err := dec.Decode(&doc)
+		if err == io.EOF {
+			break
+		}
+		if err != nil {
+			return nil, err
+		}
+		root := &doc
+		if doc.Kind == yaml.DocumentNode && len(doc.Content) > 0 {
+			root = doc.Content[0]
+		}
+		out = append(out, collectFromRoot(root)...)
+	}
+	return out, nil
+}
+
+func collectFromRoot(root *yaml.Node) []collectedRule {
+	if root == nil || root.Kind != yaml.MappingNode {
+		return nil
+	}
+	groups := mapKey(root, "groups")
+	if spec := mapKey(root, "spec"); spec != nil {
+		if g := mapKey(spec, "groups"); g != nil {
+			groups = g
+		}
+	}
+	if groups == nil || groups.Kind != yaml.SequenceNode {
+		return nil
+	}
+	var out []collectedRule
+	for _, g := range groups.Content {
+		if g.Kind != yaml.MappingNode {
+			continue
+		}
+		gname := scalarValue(mapKey(g, "name"))
+		rules := mapKey(g, "rules")
+		if rules == nil || rules.Kind != yaml.SequenceNode {
+			continue
+		}
+		for _, r := range rules.Content {
+			if r.Kind != yaml.MappingNode {
+				continue
+			}
+			alert := scalarValue(mapKey(r, "alert"))
+			if alert == "" {
+				alert = scalarValue(mapKey(r, "record"))
+			}
+			out = append(out, collectedRule{group: gname, alert: alert, keys: ruleKeys(r)})
+		}
+	}
+	return out
+}
+
+func ruleKeys(rule *yaml.Node) map[string]string {
+	out := map[string]string{}
+	if rule == nil || rule.Kind != yaml.MappingNode {
+		return out
+	}
+	for i := 0; i+1 < len(rule.Content); i += 2 {
+		out[rule.Content[i].Value] = nodeFingerprint(rule.Content[i+1])
+	}
+	return out
+}
+
+func nodeFingerprint(n *yaml.Node) string {
+	if n == nil {
+		return ""
+	}
+	switch n.Kind {
+	case yaml.ScalarNode:
+		return n.Value
+	case yaml.MappingNode, yaml.SequenceNode:
+		var b strings.Builder
+		b.WriteByte(byte(n.Kind))
+		for _, c := range n.Content {
+			b.WriteByte(0)
+			b.WriteString(nodeFingerprint(c))
+		}
+		return b.String()
+	default:
+		return n.Value
+	}
+}
+
+func mapsEqual(a, b map[string]string) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for k, v := range a {
+		if b[k] != v {
+			return false
+		}
+	}
+	return true
 }
 
 func max(a, b int) int {
@@ -469,6 +804,9 @@ func FromRecommendation(path, alert string, rec *analyze.Recommendation) (*Resul
 func FromRecommendationOpts(path, alert, group string, rec *analyze.Recommendation) (*Result, error) {
 	if rec == nil {
 		return nil, fmt.Errorf("no recommendation")
+	}
+	if rec.SilencesAll && rec.SuggestedKeep == 0 {
+		return nil, fmt.Errorf("recommendation silences most episodes; refusing to patch `for`")
 	}
 	if rec.SuggestedFor == 0 && rec.SuggestedKeep == 0 {
 		return nil, fmt.Errorf("no suggested for/keep_firing_for duration")

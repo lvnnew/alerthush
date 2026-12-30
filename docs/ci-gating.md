@@ -18,6 +18,5 @@ Severity order: `critical > high > medium > low > info`.
 ### Live example
 
 ```bash
-alerthush demo
-alerthush findings -s /tmp/alerthush-demo.json --fail-on critical; echo exit=$?
+alerthush findings --demo --fail-on critical; echo exit=$?
 ```

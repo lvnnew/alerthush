@@ -88,7 +88,8 @@ func SeverityBadge(sev analyze.Severity, color bool) string {
 	}
 }
 
-// Sparkline renders values 0..1 as a unicode sparkline.
+// Sparkline renders values as a unicode sparkline.
+// Values above 1 are treated as counts and scaled to the series maximum.
 func Sparkline(values []float64, width int) string {
 	if len(values) == 0 {
 		return ""
@@ -101,15 +102,26 @@ func Sparkline(values []float64, width int) string {
 	if len(values) > width {
 		sampled = make([]float64, width)
 		for i := 0; i < width; i++ {
-			idx := int(float64(i) * float64(len(values)-1) / float64(width-1))
+			idx := int(float64(i) * float64(len(values)-1) / float64(math.Max(float64(width-1), 1)))
 			sampled[i] = values[idx]
 		}
+	}
+	max := 0.0
+	for _, v := range sampled {
+		if v > max {
+			max = v
+		}
+	}
+	scale := 1.0
+	if max > 1 {
+		scale = max
 	}
 	var b strings.Builder
 	for _, v := range sampled {
 		if v < 0 {
 			v = 0
 		}
+		v /= scale
 		if v > 1 {
 			v = 1
 		}
@@ -316,8 +328,12 @@ func FindingsRows(findings []analyze.Finding, color bool) (header []string, rows
 			sev = strings.ToUpper(sev)
 		}
 		fix := f.Fix
-		if f.Recommendation != nil && f.Recommendation.Summary != "" {
-			fix = f.Recommendation.Summary
+		if f.Recommendation != nil {
+			if f.Recommendation.Headline != "" {
+				fix = f.Recommendation.Headline
+			} else if f.Recommendation.Summary != "" {
+				fix = f.Recommendation.Summary
+			}
 		}
 		alert := f.AlertName
 		if alert == "" {
