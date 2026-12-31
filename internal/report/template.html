@@ -419,7 +419,7 @@
           </div>
           ${a.expr ? `<h2 style="margin-top:14px">Expression</h2><pre>${esc(a.expr)}</pre>` : ""}
           <h2 style="margin-top:14px">Findings</h2>
-          ${(fs.length ? fs.map(f => { const rec = recHTML(f); return `<div style="margin-bottom:10px">${pill(f.severity)} <b>${esc(f.kind_title || f.kind)}</b><div>${esc(f.evidence)}</div>${rec ? `<div>→ ${rec}</div>` : ""}${f.noise_reduction ? `<div class="noise">${esc(f.noise_reduction)}</div>` : ""}${f.detection_delay ? `<div class="muted">Detection delay: ${esc(f.detection_delay)}</div>` : ""}${f.snippet ? `<pre>${esc(f.snippet)}</pre>` : ""}${f.honest ? `<div class="muted">${md(f.honest)}</div>` : ""}</div>`; }).join("") : "<p class='muted'>No findings for this alert.</p>")}
+          ${(fs.length ? fs.map(f => { const rec = recHTML(f); return `<div style="margin-bottom:10px">${pill(f.severity)} <b>${esc(f.kind_title || f.kind)}</b><div>${esc(f.evidence)}</div>${rec ? `<div>${rec}</div>` : ""}${f.noise_reduction ? `<div class="noise">${esc(f.noise_reduction)}</div>` : ""}${f.detection_delay ? `<div class="muted">Detection delay: ${esc(f.detection_delay)}</div>` : ""}${f.snippet ? `<pre>${esc(f.snippet)}</pre>` : ""}${f.honest ? `<div class="muted">${md(f.honest)}</div>` : ""}</div>`; }).join("") : "<p class='muted'>No findings for this alert.</p>")}
         </div>`;
       document.getElementById("view-alert").innerHTML = html;
     }

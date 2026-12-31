@@ -248,7 +248,7 @@ func filterFindings(all []analyze.Finding, alert, group string) []analyze.Findin
 	var out []analyze.Finding
 	for _, f := range all {
 		matchAlert := strings.EqualFold(f.AlertName, alert)
-		matchOther := f.Labels != nil && strings.EqualFold(f.Labels["other"], alert)
+		matchOther := findingMentionsAlert(f, alert)
 		if !matchAlert && !matchOther {
 			continue
 		}
@@ -259,6 +259,25 @@ func filterFindings(all []analyze.Finding, alert, group string) []analyze.Findin
 		out = append(out, f)
 	}
 	return out
+}
+
+// findingMentionsAlert is true when a co_firing (or similar) finding references alert
+// via labels.other / labels.cluster without being primarily about that alert.
+func findingMentionsAlert(f analyze.Finding, alert string) bool {
+	if f.Labels == nil {
+		return false
+	}
+	if strings.EqualFold(f.Labels["other"], alert) {
+		return true
+	}
+	if cluster := f.Labels["cluster"]; cluster != "" {
+		for _, part := range strings.Split(cluster, ",") {
+			if strings.EqualFold(strings.TrimSpace(part), alert) {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 func formatSec(sec float64) string {
