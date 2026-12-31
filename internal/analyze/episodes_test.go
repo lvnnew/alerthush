@@ -19,7 +19,7 @@ func TestSamplesToEpisodesMergesContiguous(t *testing.T) {
 	for i := 10; i < 12; i++ {
 		samples = append(samples, prom.Sample{T: start.Add(time.Duration(i) * step), V: 1})
 	}
-	eps := samplesToEpisodes(samples, step)
+	eps := samplesToEpisodes(samples, step, 0)
 	if len(eps) != 2 {
 		t.Fatalf("expected 2 episodes, got %d", len(eps))
 	}
@@ -79,11 +79,43 @@ func TestSuggestForBacktest(t *testing.T) {
 	}
 	st.MedianDuration = 3 * time.Minute
 	rec := SuggestFor(st, nil)
-	if rec == nil {
-		t.Fatal("expected recommendation")
+	// Uniform short episodes: either silence warning or no material reco.
+	if rec != nil && !rec.SilencesAll && rec.SuggestedFor > 0 && isMaterial(rec.EpisodesBefore, rec.EpisodesAfter) {
+		t.Fatalf("uniform 3m episodes should not get a material for win: %#v", rec)
 	}
-	if !rec.SilencesAll {
-		t.Fatalf("uniform 3m episodes: raising for silences all; got %#v", rec)
+}
+
+func TestSamplesToEpisodesDoesNotGlueThreeSteps(t *testing.T) {
+	// BUG-6: with step=1m, 5m on / 2m off must NOT merge into one episode.
+	step := time.Minute
+	start := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+	var samples []prom.Sample
+	// Two fires: [0..5m) and [7m..12m) — gap of 2m (= 2×step), old code glued.
+	for i := 0; i < 5; i++ {
+		samples = append(samples, prom.Sample{T: start.Add(time.Duration(i) * step), V: 1})
+	}
+	for i := 7; i < 12; i++ {
+		samples = append(samples, prom.Sample{T: start.Add(time.Duration(i) * step), V: 1})
+	}
+	eps := samplesToEpisodes(samples, step, 0)
+	if len(eps) != 2 {
+		t.Fatalf("expected 2 episodes, got %d (%v)", len(eps), eps)
+	}
+}
+
+func TestSamplesToEpisodesUsesEvalInterval(t *testing.T) {
+	// Fine query step, slow eval: samples only at eval ticks must merge within interval.
+	step := 15 * time.Second
+	eval := 5 * time.Minute
+	start := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+	var samples []prom.Sample
+	// One firing window: samples at 0, 5m, 10m (condition true ~15m), then gap, then 25m.
+	for _, m := range []int{0, 5, 10, 25, 30} {
+		samples = append(samples, prom.Sample{T: start.Add(time.Duration(m) * time.Minute), V: 1})
+	}
+	eps := samplesToEpisodes(samples, step, eval)
+	if len(eps) != 2 {
+		t.Fatalf("expected 2 episodes with eval=%s, got %d (%v)", eval, len(eps), eps)
 	}
 }
 

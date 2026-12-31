@@ -83,8 +83,90 @@ func TestSuggestForRaisesAboveCurrent(t *testing.T) {
 	if rec.EpisodesAfter >= rec.EpisodesBefore || rec.EpisodesAfter == 0 {
 		t.Fatalf("expected partial reduction before=%d after=%d suggested=%s", rec.EpisodesBefore, rec.EpisodesAfter, rec.SuggestedFor)
 	}
+	if !isMaterial(rec.EpisodesBefore, rec.EpisodesAfter) {
+		t.Fatalf("recommendation must be material: %#v", rec)
+	}
+	if rec.SuggestedKeep != 0 {
+		t.Fatalf("single-change reco must not also set keep: %#v", rec)
+	}
 	if rec.DetectionDelay <= 0 {
 		t.Fatal("expected detection delay trade-off")
+	}
+}
+
+func TestSuggestForRejectsTinyReduction(t *testing.T) {
+	start := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+	st := AlertStats{AlertName: "Tiny", Rule: &prom.Rule{Duration: 0}, Step: time.Minute}
+	// 100 episodes of 10m — raising for to 1m removes nothing meaningful.
+	for i := 0; i < 100; i++ {
+		s := start.Add(time.Duration(i) * time.Hour)
+		st.Episodes = append(st.Episodes, Episode{Start: s, End: s.Add(10 * time.Minute)})
+		st.LabelSets = append(st.LabelSets, LabelSetStats{
+			Episodes: []Episode{{Start: s, End: s.Add(10 * time.Minute)}},
+		})
+	}
+	rec := SuggestFor(st, nil)
+	if rec != nil && rec.SuggestedFor > 0 && !isMaterial(rec.EpisodesBefore, rec.EpisodesAfter) {
+		t.Fatalf("tiny for reduction must not be suggested: %#v", rec)
+	}
+}
+
+func TestMatRaiseForConditionBacktest(t *testing.T) {
+	// Existing for=1m; irregular condition windows (like harness MatRaiseFor).
+	// Mix of ~90s–180s conditions: for=2m removes shorts, keeps longs — not 0.
+	start := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+	st := AlertStats{
+		AlertName:    "MatRaiseFor",
+		Rule:         &prom.Rule{Duration: 60},
+		Step:         time.Minute,
+		EvalInterval: time.Minute,
+	}
+	// 40 short (~90s condition → fire after 1m for ~30s) + 34 long (~180s).
+	conds := make([]time.Duration, 0, 74)
+	for i := 0; i < 40; i++ {
+		conds = append(conds, 90*time.Second)
+	}
+	for i := 0; i < 34; i++ {
+		conds = append(conds, 180*time.Second)
+	}
+	for i, cond := range conds {
+		s := start.Add(time.Duration(i) * 90 * time.Minute)
+		pend := Episode{Start: s, End: s.Add(time.Minute)}
+		fireEnd := s.Add(cond)
+		if fireEnd.Before(pend.End) || fireEnd.Equal(pend.End) {
+			fireEnd = pend.End.Add(30 * time.Second)
+		}
+		fire := Episode{Start: pend.End, End: fireEnd}
+		inst := "db0"
+		if i%2 == 1 {
+			inst = "db1"
+		}
+		st.Episodes = append(st.Episodes, fire)
+		st.LabelSets = append(st.LabelSets, LabelSetStats{
+			Labels:   map[string]string{"instance": inst},
+			Episodes: []Episode{fire},
+			Pending:  []Episode{pend},
+		})
+	}
+	rec := SuggestFor(st, nil)
+	if rec == nil {
+		t.Fatal("expected material for recommendation")
+	}
+	if rec.SilencesAll || rec.EpisodesAfter == 0 {
+		t.Fatalf("MatRaiseFor must not predict total silence: %#v", rec)
+	}
+	if rec.SuggestedFor != 2*time.Minute {
+		t.Fatalf("suggested for=%s want 2m", rec.SuggestedFor)
+	}
+	// Shorts (~90s) drop; longs (~180s) remain → ~34 after.
+	if rec.EpisodesBefore != 74 {
+		t.Fatalf("before=%d want 74", rec.EpisodesBefore)
+	}
+	if rec.EpisodesAfter < 30 || rec.EpisodesAfter > 40 {
+		t.Fatalf("after=%d want ~34 (engine 74→56 band for mixed; this fixture ~34)", rec.EpisodesAfter)
+	}
+	if rec.SuggestedKeep != 0 {
+		t.Fatalf("single-change must not also set keep: %#v", rec)
 	}
 }
 
