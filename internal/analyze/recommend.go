@@ -111,20 +111,37 @@ func conditionFromLabelSet(ls LabelSetStats, existingFor, step time.Duration) []
 			pendDur = existingFor
 			pendStart = f.Start.Add(-existingFor)
 		}
-		// Wall-clock pending→firing span is the condition window. Summing separate
-		// episode durations underestimates when pending samples are sparse (MatRaiseFor).
-		cond := f.End.Sub(pendStart)
-		if cond < pendDur+f.Duration() {
-			cond = pendDur + f.Duration()
+		// Wall-clock pending→firing span is the condition window. samplesToEpisodes
+		// pads End by one resolution tick past the last sample; undo that pad for
+		// condition duration so raising `for` is not overestimated (MatRaiseFor).
+		fireEnd := f.End
+		if step > 0 && f.Duration() > step {
+			fireEnd = f.End.Add(-step)
+		} else if step > 0 && f.Duration() == step {
+			// Single-sample firing: condition was true through the sample time,
+			// not a full extra tick beyond it.
+			fireEnd = f.Start
 		}
-		if existingFor > 0 && cond < existingFor+f.Duration() {
-			cond = existingFor + f.Duration()
+		if fireEnd.Before(f.Start) {
+			fireEnd = f.Start
+		}
+		fireDur := fireEnd.Sub(f.Start)
+		cond := fireEnd.Sub(pendStart)
+		if cond < pendDur+fireDur {
+			cond = pendDur + fireDur
+		}
+		if existingFor > 0 && cond < existingFor+fireDur {
+			cond = existingFor + fireDur
+		}
+		// Never claim condition shorter than the existing `for` once firing was observed.
+		if existingFor > 0 && cond < existingFor {
+			cond = existingFor
 		}
 		out = append(out, ConditionEpisode{
 			Start:     pendStart,
-			End:       f.End,
+			End:       fireEnd,
 			Pending:   pendDur,
-			Firing:    f.Duration(),
+			Firing:    fireDur,
 			Condition: cond,
 		})
 	}
@@ -164,7 +181,6 @@ func SuggestFor(s AlertStats, cfg *config.Config) *Recommendation {
 	if forOK {
 		removed := before - forAfter
 		if before > 0 && float64(removed)/float64(before) >= nearSilenceFrac {
-			forMaterial = false
 			if keepMaterial {
 				return keepOnlyRecommendation(s, keepCand, before, keepAfter, forCand, forAfter, true)
 			}
