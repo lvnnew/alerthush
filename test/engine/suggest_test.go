@@ -114,6 +114,54 @@ func TestSuggestForPredictedVsEngine(t *testing.T) {
 		}
 	}
 
+	// Existing-keep controls: never recommend a weaker keep; if stronger, match engine.
+	for _, c := range cases {
+		if c.Keep <= 0 {
+			continue
+		}
+		st, ok := byName[c.Name]
+		if !ok {
+			continue
+		}
+		rec := analyze.SuggestFor(st, nil)
+		if rec != nil && rec.SuggestedKeep > 0 && rec.SuggestedKeep <= c.Keep {
+			t.Fatalf("%s: must not suggest keep=%s ≤ existing %s", c.Name, rec.SuggestedKeep, c.Keep)
+		}
+		if c.Name == "FreshHasKeep" && rec != nil && rec.SuggestedKeep == 3*time.Minute {
+			t.Fatal("FreshHasKeep regression: keep=3m weaker than existing 5m")
+		}
+		if rec == nil || rec.SuggestedKeep == 0 || rec.SuggestedFor > 0 {
+			if c.Name == "FreshHasKeep" {
+				rows = append(rows, fmt.Sprintf("%s|||%d|%d|no_weaker_keep", c.Name, len(st.Episodes), len(st.Episodes)))
+			}
+			continue
+		}
+		patch := harness.PatchSpec{For: c.For, Keep: rec.SuggestedKeep}
+		patched := harness.ApplyPatch(cases, c.Name, patch)
+		patchDir := filepath.Join(dir, "existkeep_"+c.Name)
+		pdb, patchedRes, err := harness.RunCasePipeline(patchDir, start, end, patched)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var engineAfter int
+		for _, r := range patchedRes {
+			if r.Name == c.Name {
+				engineAfter = r.EpisodesBefore
+				break
+			}
+		}
+		pdb.Close()
+		delta := absInt(rec.EpisodesAfter - engineAfter)
+		tol := maxInt(3, rec.EpisodesAfter/5+2)
+		match := "ok"
+		if delta > tol {
+			match = fmt.Sprintf("delta=%d", delta)
+			fail = true
+		}
+		rows = append(rows, fmt.Sprintf("%s||%s|%d|%d|%s",
+			c.Name, rec.SuggestedKeepHuman, rec.EpisodesAfter, engineAfter, match))
+	}
+
 	table := strings.Join(rows, "\n")
 	t.Log("\n" + table)
 	_ = os.WriteFile(filepath.Join(dir, "pred_vs_engine.tsv"), []byte(table+"\n"), 0o644)

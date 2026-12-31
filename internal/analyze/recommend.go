@@ -292,13 +292,11 @@ func keepHoldWarning(s AlertStats, keep time.Duration) string {
 	if keep <= 0 {
 		return ""
 	}
+	raw := conditionEpisodesForKeep(s, existingForOf(s), existingKeepOf(s))
 	maxGap := time.Duration(0)
-	for _, ls := range s.LabelSets {
-		gaps := interEpisodeGaps(ls.Episodes)
-		for _, g := range gaps {
-			if g <= keep && g > maxGap {
-				maxGap = g
-			}
+	for _, g := range gapsFromLabelSets(raw) {
+		if g <= keep && g > maxGap {
+			maxGap = g
 		}
 	}
 	if maxGap >= 12*time.Hour {
@@ -367,12 +365,31 @@ func pickForCandidate(durs []time.Duration, existingFor, evalInterval, capFor ti
 	return 0, before, false
 }
 
+func existingKeepOf(s AlertStats) time.Duration {
+	if s.Rule == nil || s.Rule.KeepFiring <= 0 {
+		return 0
+	}
+	return time.Duration(s.Rule.KeepFiring * float64(time.Second))
+}
+
+func existingForOf(s AlertStats) time.Duration {
+	if s.Rule == nil || s.Rule.Duration <= 0 {
+		return 0
+	}
+	return time.Duration(s.Rule.Duration * float64(time.Second))
+}
+
 func suggestKeepFiring(s AlertStats) (time.Duration, int) {
-	gaps := labelSetGaps(s)
-	before := keepFiringCount(s, 0)
+	existingKeep := existingKeepOf(s)
+	existingFor := existingForOf(s)
+	// ALERTS firing windows already include keep_firing_for (and start after `for`).
+	// Strip those extensions so gap/backtest math uses the raw condition timeline.
+	raw := conditionEpisodesForKeep(s, existingFor, existingKeep)
+	before := countLabelSetEpisodes(raw)
 	if before == 0 {
 		before = len(s.Episodes)
 	}
+	gaps := gapsFromLabelSets(raw)
 	if len(gaps) < 2 {
 		return 0, before
 	}
@@ -387,35 +404,81 @@ func suggestKeepFiring(s AlertStats) (time.Duration, int) {
 	if keep > 30*time.Minute {
 		keep = 30 * time.Minute
 	}
-	after := keepFiringCount(s, keep)
+	// Never recommend a weaker (or equal) keep than the rule already has.
+	if keep <= existingKeep {
+		return 0, before
+	}
+	after := keepFiringCountRaw(raw, keep)
 	if after >= before {
 		return 0, before
 	}
 	return keep, after
 }
 
-func labelSetGaps(s AlertStats) []time.Duration {
+// conditionEpisodesForKeep reconstructs approximate condition-true windows from
+// observed ALERTS firing episodes by removing existing for/keep extensions.
+func conditionEpisodesForKeep(s AlertStats, existingFor, existingKeep time.Duration) []LabelSetStats {
 	if len(s.LabelSets) == 0 {
-		return interEpisodeGaps(s.Episodes)
+		return []LabelSetStats{{Episodes: stripForKeep(s.Episodes, existingFor, existingKeep)}}
 	}
-	var gaps []time.Duration
+	out := make([]LabelSetStats, 0, len(s.LabelSets))
 	for _, ls := range s.LabelSets {
+		out = append(out, LabelSetStats{
+			Labels:   ls.Labels,
+			Episodes: stripForKeep(ls.Episodes, existingFor, existingKeep),
+			Pending:  ls.Pending,
+		})
+	}
+	return out
+}
+
+// stripForKeep shrinks each firing episode toward the underlying condition window:
+// start moves back by existing `for` (pending), end moves back by existing keep.
+func stripForKeep(eps []Episode, existingFor, existingKeep time.Duration) []Episode {
+	if existingFor <= 0 && existingKeep <= 0 {
+		return append([]Episode(nil), eps...)
+	}
+	out := make([]Episode, 0, len(eps))
+	for _, e := range eps {
+		start := e.Start
+		if existingFor > 0 {
+			start = e.Start.Add(-existingFor)
+		}
+		end := e.End
+		if existingKeep > 0 {
+			end = e.End.Add(-existingKeep)
+		}
+		if !end.After(start) {
+			// Keep consumed the whole observed fire; condition ended near fire start.
+			end = e.Start
+			if end.Before(start) {
+				end = start
+			}
+		}
+		out = append(out, Episode{Start: start, End: end})
+	}
+	return out
+}
+
+func gapsFromLabelSets(sets []LabelSetStats) []time.Duration {
+	var gaps []time.Duration
+	for _, ls := range sets {
 		gaps = append(gaps, interEpisodeGaps(ls.Episodes)...)
 	}
 	return gaps
 }
 
-// keepFiringCount merges gaps within each label set, then sums. Prometheus
-// applies keep_firing_for per series, not across instances.
-func keepFiringCount(s AlertStats, keep time.Duration) int {
-	if len(s.LabelSets) == 0 {
-		if keep <= 0 {
-			return len(s.Episodes)
-		}
-		return backtestKeepFiring(s.Episodes, keep)
-	}
+func countLabelSetEpisodes(sets []LabelSetStats) int {
 	n := 0
-	for _, ls := range s.LabelSets {
+	for _, ls := range sets {
+		n += len(ls.Episodes)
+	}
+	return n
+}
+
+func keepFiringCountRaw(sets []LabelSetStats, keep time.Duration) int {
+	n := 0
+	for _, ls := range sets {
 		if keep <= 0 {
 			n += len(ls.Episodes)
 			continue
@@ -423,6 +486,15 @@ func keepFiringCount(s AlertStats, keep time.Duration) int {
 		n += backtestKeepFiring(ls.Episodes, keep)
 	}
 	return n
+}
+
+// keepFiringCount merges gaps within each label set, then sums. Prometheus
+// applies keep_firing_for per series, not across instances.
+// When the rule already has keep/`for`, counts are computed on stripped
+// condition windows so candidates are not evaluated against already-extended ALERTS.
+func keepFiringCount(s AlertStats, keep time.Duration) int {
+	raw := conditionEpisodesForKeep(s, existingForOf(s), existingKeepOf(s))
+	return keepFiringCountRaw(raw, keep)
 }
 
 func backtestFor(conditionDurs []time.Duration, forDur time.Duration) int {

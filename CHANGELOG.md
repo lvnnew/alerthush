@@ -21,6 +21,7 @@
 
 - Episode reconstruction: no multi-step glue across gaps; honor per-group evaluation interval (never suggest `for` below the interval)
 - Recommendations: require material reduction (≥20% and ≥3 episodes); pick a single best change of `for` or `keep_firing_for`; headline/episodes_after/YAML describe the same change; warn when keep holds for many hours
+- `keep_firing_for` backtest strips existing keep/`for` from ALERTS before simulating a candidate; never suggest a weaker keep than the rule already has
 - MatRaiseFor: wall-clock condition windows without over-padding + `>= for` backtest (no false total silence)
 - VictoriaMetrics: `scan --rules-url` for vmalert; clear warning when zero alerting rules are found
 - Thanos HA: dedupe identical rules across replicas so recommendations are not dropped as ambiguous
