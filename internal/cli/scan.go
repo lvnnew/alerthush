@@ -17,6 +17,7 @@ func newScanCmd() *cobra.Command {
 		window          string
 		step            string
 		out             string
+		rulesURL        string
 		gentle          time.Duration
 		skipMetricCheck bool
 	)
@@ -24,7 +25,7 @@ func newScanCmd() *cobra.Command {
 		Use:   "scan",
 		Short: "Collect ALERTS history + rules into a JSON snapshot (read-only)",
 		Example: `  alerthush scan --url http://localhost:9090 --window 14d -o snap.json
-  alerthush scan --url https://mimir.example/prometheus --window 7d -o snap.json
+  alerthush scan --url http://victoriametrics:8428 --rules-url http://vmalert:8880 --window 7d -o snap.json
   ALERTHUSH_BEARER_TOKEN=… alerthush scan --url https://prom.example -o snap.json`,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			url := resolveURL()
@@ -47,10 +48,15 @@ func newScanCmd() *cobra.Command {
 			}
 			o := outOpts()
 			output.PrintHeader(o, "scan")
-			output.PrintMuted(o, fmt.Sprintf("url=%s window=%s", prom.RedactURL(url), win))
+			msg := fmt.Sprintf("url=%s window=%s", prom.RedactURL(url), win)
+			if rulesURL != "" {
+				msg += fmt.Sprintf(" rules-url=%s", prom.RedactURL(rulesURL))
+			}
+			output.PrintMuted(o, msg)
 
 			snap, err := snapshot.Scan(cmd.Context(), snapshot.ScanOptions{
 				URL:             url,
+				RulesURL:        rulesURL,
 				Window:          win,
 				Step:            stepDur,
 				Auth:            prom.FromEnv(),
@@ -73,6 +79,9 @@ func newScanCmd() *cobra.Command {
 			}
 			_, _ = fmt.Fprintf(os.Stdout, "wrote %s  rules=%d series=%d samples≈%d\n",
 				out, nRules, len(snap.Series), countSamples(snap))
+			if nRules == 0 {
+				output.PrintNote(o, "No alerting rules in snapshot. For VictoriaMetrics use --rules-url pointing at vmalert.")
+			}
 			if snap.Window.HistoryShort && snap.Window.HistoryNote != "" {
 				output.PrintNote(o, snap.Window.HistoryNote)
 			}
@@ -88,6 +97,7 @@ func newScanCmd() *cobra.Command {
 	cmd.Flags().StringVar(&window, "window", "14d", "history window (e.g. 14d, 7d, 48h)")
 	cmd.Flags().StringVar(&step, "step", "", "range-query step (default: adaptive)")
 	cmd.Flags().StringVarP(&out, "output", "o", "", "snapshot output path (default alerthush-snapshot.json)")
+	cmd.Flags().StringVar(&rulesURL, "rules-url", "", "alternate /api/v1/rules base URL (vmalert / ruler); required for VictoriaMetrics")
 	cmd.Flags().DurationVar(&gentle, "gentle", 50*time.Millisecond, "pause between range-query chunks")
 	cmd.Flags().BoolVar(&skipMetricCheck, "skip-metric-check", false, "do not probe whether rule metrics exist")
 	return cmd

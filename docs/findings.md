@@ -9,7 +9,7 @@
 | `high_cardinality` | medium | Too many distinct label sets |
 | `co_firing` | low | Near-duplicate timelines (inhibit candidates) |
 | `never_fired` | info | No firing in window (rare criticals can be fine) |
-| `missing_metric` | high | Rule references a metric with no series |
+| `missing_metric` | low | Rule references a metric with no series (often intentional absent()/or vector) |
 | `broken_rule` | critical | Rule health `err` / lastError set |
 | `missing_for` | low | No `for:` despite observed episodes |
 | `missing_severity` | info | No `labels.severity` |

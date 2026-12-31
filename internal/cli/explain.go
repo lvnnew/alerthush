@@ -100,7 +100,12 @@ func newExplainCmd() *cobra.Command {
 				allFindings = append(allFindings, fs...)
 				rec := analyze.SuggestFor(*st, cfg)
 				if patchFile != "" && rec != nil {
-					p, err := patch.FromRecommendationOpts(patchFile, st.AlertName, st.Group, rec)
+					popts := patch.Options{Group: st.Group}
+					if st.Rule != nil {
+						popts.Expr = st.Rule.Query
+						popts.Labels = st.Rule.Labels
+					}
+					p, err := patch.FromRecommendationFull(patchFile, st.AlertName, rec, popts)
 					if err != nil {
 						return err
 					}
@@ -242,15 +247,16 @@ func printExplainStats(o output.Options, res *analyze.Result, st *analyze.AlertS
 func filterFindings(all []analyze.Finding, alert, group string) []analyze.Finding {
 	var out []analyze.Finding
 	for _, f := range all {
-		if strings.EqualFold(f.AlertName, alert) {
-			if group == "" || f.Group == "" || f.Group == group {
-				out = append(out, f)
-			}
+		matchAlert := strings.EqualFold(f.AlertName, alert)
+		matchOther := f.Labels != nil && strings.EqualFold(f.Labels["other"], alert)
+		if !matchAlert && !matchOther {
 			continue
 		}
-		if f.Labels != nil && strings.EqualFold(f.Labels["other"], alert) {
-			out = append(out, f)
+		// When explaining a concrete group, never mix findings from another group.
+		if group != "" && f.Group != "" && f.Group != group {
+			continue
 		}
+		out = append(out, f)
 	}
 	return out
 }

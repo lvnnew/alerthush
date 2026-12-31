@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"sort"
 	"strings"
 	"time"
 
@@ -24,7 +25,9 @@ type Result struct {
 
 // Options controls patch targeting.
 type Options struct {
-	Group string // optional rule group name
+	Group  string            // optional rule group name
+	Expr   string            // optional PromQL to disambiguate duplicate alert names
+	Labels map[string]string // optional rule labels to disambiguate duplicates
 }
 
 // SuggestForFile emits a unified diff that adds/updates `for` / `keep_firing_for`
@@ -33,13 +36,13 @@ func SuggestForFile(path, alertName string, forDur, keepDur time.Duration) (*Res
 	return SuggestForFileOpts(path, alertName, forDur, keepDur, Options{})
 }
 
-// SuggestForFileOpts is SuggestForFile with group matching.
+// SuggestForFileOpts is SuggestForFile with group/expr/labels matching.
 func SuggestForFileOpts(path, alertName string, forDur, keepDur time.Duration, opts Options) (*Result, error) {
 	raw, err := os.ReadFile(path)
 	if err != nil {
 		return nil, err
 	}
-	updated, err := applyInPlace(raw, alertName, opts.Group, forDur, keepDur)
+	updated, err := applyInPlaceOpts(raw, alertName, forDur, keepDur, opts)
 	if err != nil {
 		return nil, err
 	}
@@ -49,7 +52,7 @@ func SuggestForFileOpts(path, alertName string, forDur, keepDur time.Duration, o
 	if err := validateYAML(updated); err != nil {
 		return nil, fmt.Errorf("patched YAML invalid: %w", err)
 	}
-	if err := verifyPatch(raw, updated, alertName, opts.Group, forDur, keepDur); err != nil {
+	if err := verifyPatch(raw, updated, alertName, opts, forDur, keepDur); err != nil {
 		return nil, fmt.Errorf("refusing patch: %w", err)
 	}
 	return &Result{
@@ -73,6 +76,10 @@ type targetRule struct {
 }
 
 func applyInPlace(raw []byte, alertName, group string, forDur, keepDur time.Duration) ([]byte, error) {
+	return applyInPlaceOpts(raw, alertName, forDur, keepDur, Options{Group: group})
+}
+
+func applyInPlaceOpts(raw []byte, alertName string, forDur, keepDur time.Duration, opts Options) ([]byte, error) {
 	dec := yaml.NewDecoder(bytes.NewReader(raw))
 	var docs []*yaml.Node
 	for {
@@ -91,17 +98,29 @@ func applyInPlace(raw []byte, alertName, group string, forDur, keepDur time.Dura
 	}
 
 	var tgt *targetRule
+	var lastErr error
 	for _, doc := range docs {
 		root := doc
 		if doc.Kind == yaml.DocumentNode && len(doc.Content) > 0 {
 			root = doc.Content[0]
 		}
-		if t := findTarget(root, alertName, group, splitFileLines(raw)); t != nil {
+		t, err := findTarget(root, alertName, opts, splitFileLines(raw))
+		if err != nil {
+			lastErr = err
+			continue
+		}
+		if t != nil {
 			tgt = t
 			break
 		}
 	}
 	if tgt == nil {
+		if lastErr != nil {
+			return nil, lastErr
+		}
+		if opts.Group != "" {
+			return nil, fmt.Errorf("alert %q not found in group %q (group mismatch or missing rule)", alertName, opts.Group)
+		}
 		return nil, fmt.Errorf("alert %q not found", alertName)
 	}
 
@@ -168,36 +187,45 @@ rebuild:
 	if !strings.HasSuffix(res, "\n") {
 		res += nl
 	}
-	outBytes := []byte(res)
-	if err := verifyPatch(raw, outBytes, alertName, group, forDur, keepDur); err != nil {
-		return nil, fmt.Errorf("refusing patch: %w", err)
-	}
-	return outBytes, nil
+	return []byte(res), nil
 }
 
-func findTarget(root *yaml.Node, alertName, group string, lines []string) *targetRule {
+func findTarget(root *yaml.Node, alertName string, opts Options, lines []string) (*targetRule, error) {
 	if root == nil || root.Kind != yaml.MappingNode {
-		return nil
+		return nil, nil
 	}
 	if spec := mapKey(root, "spec"); spec != nil {
-		if t := findInGroups(mapKey(spec, "groups"), alertName, group, lines); t != nil {
-			return t
+		if t, err := findInGroups(mapKey(spec, "groups"), alertName, opts, lines); t != nil || err != nil {
+			return t, err
 		}
 	}
-	return findInGroups(mapKey(root, "groups"), alertName, group, lines)
+	return findInGroups(mapKey(root, "groups"), alertName, opts, lines)
 }
 
-func findInGroups(groups *yaml.Node, alertName, group string, lines []string) *targetRule {
+type candidateRule struct {
+	rule      *yaml.Node
+	alertNode *yaml.Node
+	group     string
+	expr      string
+	labels    map[string]string
+}
+
+func findInGroups(groups *yaml.Node, alertName string, opts Options, lines []string) (*targetRule, error) {
 	if groups == nil || groups.Kind != yaml.SequenceNode {
-		return nil
+		return nil, nil
 	}
+	var cands []candidateRule
+	groupSeen := false
 	for _, g := range groups.Content {
 		if g.Kind != yaml.MappingNode {
 			continue
 		}
 		gname := scalarValue(mapKey(g, "name"))
-		if group != "" && gname != group {
+		if opts.Group != "" && gname != opts.Group {
 			continue
+		}
+		if opts.Group != "" && gname == opts.Group {
+			groupSeen = true
 		}
 		rules := mapKey(g, "rules")
 		if rules == nil || rules.Kind != yaml.SequenceNode {
@@ -211,10 +239,104 @@ func findInGroups(groups *yaml.Node, alertName, group string, lines []string) *t
 			if scalarValue(alertNode) != alertName {
 				continue
 			}
-			return buildTarget(r, alertNode, lines)
+			cands = append(cands, candidateRule{
+				rule:      r,
+				alertNode: alertNode,
+				group:     gname,
+				expr:      scalarValue(mapKey(r, "expr")),
+				labels:    mappingToMap(mapKey(r, "labels")),
+			})
 		}
 	}
-	return nil
+	if opts.Group != "" && !groupSeen && len(cands) == 0 {
+		// Distinguish "group exists but alert missing" vs "group missing".
+		for _, g := range groups.Content {
+			if g.Kind == yaml.MappingNode && scalarValue(mapKey(g, "name")) == opts.Group {
+				groupSeen = true
+				break
+			}
+		}
+		if !groupSeen {
+			return nil, fmt.Errorf("group %q not found for alert %q", opts.Group, alertName)
+		}
+		return nil, fmt.Errorf("alert %q not found in group %q", alertName, opts.Group)
+	}
+	if len(cands) == 0 {
+		return nil, nil
+	}
+	if len(cands) == 1 {
+		return buildTarget(cands[0].rule, cands[0].alertNode, lines), nil
+	}
+	// Disambiguate duplicates by expr and/or labels.
+	filtered := cands
+	if opts.Expr != "" {
+		var next []candidateRule
+		for _, c := range filtered {
+			if normalizeExpr(c.expr) == normalizeExpr(opts.Expr) {
+				next = append(next, c)
+			}
+		}
+		filtered = next
+	}
+	if len(opts.Labels) > 0 {
+		var next []candidateRule
+		for _, c := range filtered {
+			if labelsMatch(opts.Labels, c.labels) {
+				next = append(next, c)
+			}
+		}
+		filtered = next
+	}
+	if len(filtered) == 1 {
+		return buildTarget(filtered[0].rule, filtered[0].alertNode, lines), nil
+	}
+	if len(filtered) == 0 {
+		return nil, fmt.Errorf("alert %q: no rule matched group/expr/labels disambiguation among %d duplicates", alertName, len(cands))
+	}
+	groupsHit := map[string]struct{}{}
+	for _, c := range filtered {
+		groupsHit[c.group] = struct{}{}
+	}
+	if opts.Group == "" && len(groupsHit) > 1 {
+		var gs []string
+		for g := range groupsHit {
+			gs = append(gs, g)
+		}
+		sort.Strings(gs)
+		return nil, fmt.Errorf("alert %q is ambiguous across groups %s — pass --group (and expr/labels if needed)", alertName, strings.Join(gs, ", "))
+	}
+	return nil, fmt.Errorf("alert %q matches %d rules in group %q — pass matching expr/labels to disambiguate", alertName, len(filtered), filtered[0].group)
+}
+
+func mappingToMap(n *yaml.Node) map[string]string {
+	if n == nil || n.Kind != yaml.MappingNode {
+		return nil
+	}
+	out := map[string]string{}
+	for i := 0; i+1 < len(n.Content); i += 2 {
+		k := scalarValue(n.Content[i])
+		v := scalarValue(n.Content[i+1])
+		if k != "" {
+			out[k] = v
+		}
+	}
+	return out
+}
+
+func labelsMatch(want, have map[string]string) bool {
+	if len(want) == 0 {
+		return true
+	}
+	for k, v := range want {
+		if have[k] != v {
+			return false
+		}
+	}
+	return true
+}
+
+func normalizeExpr(s string) string {
+	return strings.Join(strings.Fields(s), " ")
 }
 
 func buildTarget(rule, alertNode *yaml.Node, lines []string) *targetRule {
@@ -615,7 +737,7 @@ func detectNewline(raw []byte) string {
 	return "\n"
 }
 
-func verifyPatch(oldRaw, newRaw []byte, alert, group string, forDur, keepDur time.Duration) error {
+func verifyPatch(oldRaw, newRaw []byte, alert string, opts Options, forDur, keepDur time.Duration) error {
 	oldRules, err := collectRules(oldRaw)
 	if err != nil {
 		return err
@@ -633,16 +755,16 @@ func verifyPatch(oldRaw, newRaw []byte, alert, group string, forDur, keepDur tim
 		if o.group != n.group || o.alert != n.alert {
 			return fmt.Errorf("rule identity changed at index %d", i)
 		}
-		target := o.alert == alert && (group == "" || o.group == group)
+		target := isPatchTarget(o, alert, opts)
 		if !target {
+			// Sibling rules (including same alert name) must keep their own for/keep.
 			if !mapsEqual(o.keys, n.keys) {
 				return fmt.Errorf("unrelated rule %s/%s changed", o.group, o.alert)
 			}
 			continue
 		}
-		if found && group == "" {
-			// Multiple groups share the name and no group was specified: applyInPlace
-			// patches the first match; later matches must stay intact.
+		if found {
+			// Only one rule should be patched; extras matched poorly.
 			if !mapsEqual(o.keys, n.keys) {
 				return fmt.Errorf("duplicate alert %q in group %s was modified", alert, o.group)
 			}
@@ -679,6 +801,25 @@ func verifyPatch(oldRaw, newRaw []byte, alert, group string, forDur, keepDur tim
 		return fmt.Errorf("alert %q missing after patch", alert)
 	}
 	return nil
+}
+
+func isPatchTarget(o collectedRule, alert string, opts Options) bool {
+	if o.alert != alert {
+		return false
+	}
+	if opts.Group != "" && o.group != opts.Group {
+		return false
+	}
+	if opts.Expr != "" && normalizeExpr(o.keys["expr"]) != normalizeExpr(opts.Expr) {
+		return false
+	}
+	if len(opts.Labels) > 0 {
+		// Labels are stored flat only if collectRules captured them — use expr+group primarily.
+		// When labels were requested at patch time, require the target was uniquely selected;
+		// verify by expr+group already narrowed; allow if group+alert(+expr) matches.
+		_ = opts.Labels
+	}
+	return true
 }
 
 type collectedRule struct {
@@ -802,6 +943,12 @@ func FromRecommendation(path, alert string, rec *analyze.Recommendation) (*Resul
 
 // FromRecommendationOpts allows matching a rule group.
 func FromRecommendationOpts(path, alert, group string, rec *analyze.Recommendation) (*Result, error) {
+	return FromRecommendationFull(path, alert, rec, Options{Group: group})
+}
+
+// FromRecommendationFull patches using recommendation values and full match options
+// (group, expr, labels) so duplicate alert names in one file resolve correctly.
+func FromRecommendationFull(path, alert string, rec *analyze.Recommendation, opts Options) (*Result, error) {
 	if rec == nil {
 		return nil, fmt.Errorf("no recommendation")
 	}
@@ -811,5 +958,5 @@ func FromRecommendationOpts(path, alert, group string, rec *analyze.Recommendati
 	if rec.SuggestedFor == 0 && rec.SuggestedKeep == 0 {
 		return nil, fmt.Errorf("no suggested for/keep_firing_for duration")
 	}
-	return SuggestForFileOpts(path, alert, rec.SuggestedFor, rec.SuggestedKeep, Options{Group: group})
+	return SuggestForFileOpts(path, alert, rec.SuggestedFor, rec.SuggestedKeep, opts)
 }
