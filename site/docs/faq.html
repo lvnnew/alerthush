@@ -1,0 +1,44 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Faq · alerthush</title>
+<meta name="description" content="Faq — alerthush docs">
+<link rel="icon" href="../brand/favicon.svg" type="image/svg+xml">
+<style>
+:root{--bg:#0b1117;--card:#151f2b;--border:#243044;--text:#e8eef4;--muted:#8b9cb3;--accent:#f59e0b}
+@media (prefers-color-scheme: light){:root{--bg:#f4f6f9;--card:#fff;--border:#d8e0ea;--text:#0f172a;--muted:#64748b;--accent:#b45309}}
+*{box-sizing:border-box}body{margin:0;font-family:ui-sans-serif,system-ui,-apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif;background:var(--bg);color:var(--text);line-height:1.6}
+.wrap{width:min(820px,calc(100% - 2rem));margin:2rem auto 4rem}
+a{color:var(--accent)}nav a{color:var(--muted);text-decoration:none;margin-right:1rem;font-size:.9rem}
+h1,h2,h3{letter-spacing:-.02em}code,pre{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:.9em}
+code{background:var(--card);border:1px solid var(--border);border-radius:6px;padding:.1em .35em}
+pre{background:#0a0f14;color:#e2e8f0;border:1px solid #1e293b;border-radius:12px;padding:1rem;overflow:auto}
+pre code{background:none;border:0;padding:0;color:inherit}
+table{width:100%;border-collapse:collapse;background:var(--card);border:1px solid var(--border);border-radius:12px;overflow:hidden}
+th,td{padding:.7rem .85rem;border-bottom:1px solid var(--border);text-align:left;font-size:.92rem}
+th{color:var(--muted);font-size:.75rem;text-transform:uppercase;letter-spacing:.06em}
+blockquote{border-left:3px solid var(--accent);margin:1rem 0;padding:.2rem 0 .2rem 1rem;color:var(--muted)}
+ul,ol{padding-left:1.25rem}
+</style>
+</head>
+<body>
+<div class="wrap">
+<nav><a href="./">Docs</a><a href="../">← Site</a></nav>
+<h1>FAQ</h1>
+<p><strong>Does alerthush modify Prometheus?</strong>  </p>
+<p>No. Read-only HTTP APIs only. <code>--patch</code> emits a unified diff for *local* rule files you apply yourself.</p>
+<p><strong>Why is available history shorter than <code>--window</code>?</strong>  </p>
+<p>Retention, remote-read gaps, or a fresh TSDB. alerthush detects this and prints a note; findings cover only available data.</p>
+<p><strong>Are backtests exact?</strong>  </p>
+<p>No. Episodes are reconstructed from sampled <code>ALERTS</code> series. Short blips between steps may be missed or merged. Suggested <code>for</code> values are honest approximations.</p>
+<p><strong>VictoriaMetrics / Mimir / Thanos?</strong>  </p>
+<p>Supported where they expose Prometheus HTTP APIs. Use the correct base path (e.g. Mimir <code>/prometheus</code>).</p>
+<p>For <strong>VictoriaMetrics</strong>, ALERTS history is on the metrics URL, but rules live in <strong>vmalert</strong> — pass <code>--rules-url http://vmalert:8880</code> (or your ruler). Without it the snapshot silently has 0 rules.</p>
+<p><strong>Thanos HA pairs</strong> may return the same rule twice from replicas. alerthush deduplicates identical name+expr+labels (ignoring <code>replica</code> labels) so findings are not all marked ambiguous.</p>
+<p><strong>Why was my <code>for</code> suggestion a no-op?</strong>  </p>
+<p>Recommendations require a material reduction (≥20% and at least a few episodes). Headline, <code>episodes_after</code>, and the YAML snippet describe one change — either <code>for</code> or <code>keep_firing_for</code>, whichever removes more noise.</p>
+</div>
+</body>
+</html>

@@ -1,0 +1,61 @@
+name: Pages
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "site/**"
+      - "docs/**"
+      - "assets/**"
+      - ".github/workflows/pages.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.23"
+          cache: true
+
+      - name: Refresh embedded demo report
+        run: |
+          go build -o /tmp/alerthush ./cmd/alerthush
+          mkdir -p site/report
+          /tmp/alerthush report --demo -o site/report/index.html --no-color
+
+      - name: Sync media from assets
+        run: |
+          mkdir -p site/media
+          cp -f assets/demo.gif site/media/
+          if [ -f assets/demo.png ]; then cp -f assets/demo.png site/media/; fi
+          if [ -f assets/report-dark.png ]; then cp -f assets/report-dark.png site/media/; fi
+          if [ -f assets/report-light.png ]; then cp -f assets/report-light.png site/media/; fi
+
+      - name: Render docs into site/docs
+        run: |
+          python3 scripts/render-docs.py
+
+      - name: Upload Pages artifact
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: site
+
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4

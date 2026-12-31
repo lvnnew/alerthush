@@ -1,0 +1,295 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>alerthush — Evidence-backed fixes for noisy Prometheus alerts</title>
+  <meta name="description" content="Find flapping, always-on and dead Prometheus alerts from history, then get concrete for / keep_firing_for patches backtested against ALERTS. Works with Prometheus, Thanos, and VictoriaMetrics.">
+  <meta name="theme-color" content="#0b1117">
+  <link rel="icon" href="brand/favicon.svg" type="image/svg+xml">
+  <link rel="canonical" href="https://lvnnew.github.io/alerthush/">
+
+  <meta property="og:type" content="website">
+  <meta property="og:url" content="https://lvnnew.github.io/alerthush/">
+  <meta property="og:title" content="alerthush — Evidence-backed fixes for noisy Prometheus alerts">
+  <meta property="og:description" content="Scan ALERTS history, find flapping and always-on rules, get exact for / keep_firing_for patches with episode backtests.">
+  <meta property="og:image" content="https://lvnnew.github.io/alerthush/brand/og.png">
+  <meta property="og:image:width" content="1280">
+  <meta property="og:image:height" content="640">
+
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="alerthush — Evidence-backed Prometheus alert hygiene">
+  <meta name="twitter:description" content="Find noisy alerts from history and get concrete, backtested fixes.">
+  <meta name="twitter:image" content="https://lvnnew.github.io/alerthush/brand/og.png">
+
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <a class="skip" href="#main">Skip to content</a>
+
+  <header class="nav">
+    <div class="wrap nav-inner">
+      <a class="brand" href="./">
+        <img src="brand/logo.svg" width="32" height="32" alt="">
+        <span>alerthush</span>
+      </a>
+      <nav aria-label="Primary">
+        <ul class="nav-links">
+          <li><a href="#why">Why</a></li>
+          <li><a href="#findings">Findings</a></li>
+          <li><a href="#backtest">Backtests</a></li>
+          <li><a href="#install">Install</a></li>
+          <li><a href="#report">Report</a></li>
+          <li><a href="#backends">Backends</a></li>
+          <li><a href="docs/">Docs</a></li>
+        </ul>
+      </nav>
+      <div class="nav-actions">
+        <button type="button" class="theme-btn" id="theme-toggle" aria-pressed="true" aria-label="Toggle color theme">Light</button>
+        <a class="btn btn-ghost" href="https://github.com/lvnnew/alerthush">GitHub</a>
+      </div>
+    </div>
+  </header>
+
+  <main id="main">
+    <section class="hero">
+      <div class="wrap hero-grid">
+        <div>
+          <div class="eyebrow">Prometheus alert hygiene</div>
+          <h1><span class="brand-word">alerthush</span><br>Quiet the noise. Keep the signal.</h1>
+          <p class="pitch">Find flapping, always-on and dead alerts from <code>ALERTS</code> history — then get concrete <code>for</code> / <code>keep_firing_for</code> patches backtested against the same timeline.</p>
+          <div class="cta-row">
+            <a class="btn btn-primary" href="#install">Install</a>
+            <a class="btn btn-ghost" href="https://github.com/lvnnew/alerthush/releases">Downloads</a>
+          </div>
+        </div>
+        <figure class="terminal" aria-label="CLI demo recording">
+          <div class="terminal-bar" aria-hidden="true">
+            <span class="dot"></span><span class="dot"></span><span class="dot"></span>
+            <span class="terminal-title">alerthush · demo</span>
+          </div>
+          <div class="terminal-body">
+            <img src="media/demo.gif" width="1200" height="700" alt="Animated alerthush CLI demo: demo, top noisy alerts, explain with a suggested keep_firing_for patch">
+          </div>
+        </figure>
+      </div>
+    </section>
+
+    <section id="why">
+      <div class="wrap">
+        <div class="section-head">
+          <h2>Why alerthush</h2>
+          <p>Alert rules accumulate. Thresholds drift. Ops pages become wallpaper. Point alerthush at Prometheus — no sidecars, no extra storage — and get evidence, not vibes.</p>
+        </div>
+        <div class="why">
+          <article class="why-panel">
+            <h3>History already knows</h3>
+            <p><code>ALERTS</code> and the rules API tell you which pages flap, which never resolve, and which never fire. alerthush reconstructs episodes and ranks the pain.</p>
+          </article>
+          <article class="why-panel accent">
+            <h3>Fixes you can apply</h3>
+            <p>Recommendations are single-knob YAML changes — raise <code>for</code> or set <code>keep_firing_for</code> — with a predicted episode count from a condition backtest. Exact patches for local rule files.</p>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <section id="findings">
+      <div class="wrap">
+        <div class="section-head">
+          <h2>Findings catalog</h2>
+          <p>Hygiene signals with severity, evidence, and a suggested next step. Full reference in <a href="docs/findings.html">docs/findings</a>.</p>
+        </div>
+        <div style="overflow-x:auto">
+          <table class="findings-table">
+            <thead>
+              <tr>
+                <th scope="col">Kind</th>
+                <th scope="col">Severity</th>
+                <th scope="col">What it catches</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr><td><code>flapping</code></td><td><span class="sev sev-high">high</span></td><td>Many short firing episodes with short gaps</td></tr>
+              <tr><td><code>always_firing</code></td><td><span class="sev sev-critical">critical</span></td><td>Covers most of the analysis window</td></tr>
+              <tr><td><code>short_lived</code> / <code>noisy</code></td><td><span class="sev">med / high</span></td><td>Brief or dominant episode volume</td></tr>
+              <tr><td><code>co_firing</code></td><td><span class="sev">low</span></td><td>Near-duplicate timelines (inhibit candidates)</td></tr>
+              <tr><td><code>never_fired</code> / <code>missing_metric</code></td><td><span class="sev">info / low</span></td><td>Dead rules or missing series</td></tr>
+              <tr><td><code>broken_rule</code></td><td><span class="sev sev-critical">critical</span></td><td>Rule health <code>err</code> / lastError set</td></tr>
+              <tr><td><code>missing_for</code> / severity / runbook</td><td><span class="sev">low / info</span></td><td>Hygiene gaps on otherwise live alerts</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <section id="backtest">
+      <div class="wrap">
+        <div class="section-head">
+          <h2>Evidence-backed recommendations</h2>
+          <p>The differentiator: alerthush does not guess a <code>for:</code> value. It reconstructs condition windows from pending+firing samples, simulates candidates, and only suggests a material single-knob change.</p>
+        </div>
+        <div class="backtest">
+          <ol class="backtest-steps">
+            <li>
+              <strong>1. Reconstruct episodes</strong>
+              <span>Sampled <code>ALERTS</code> → firing windows per label set, honoring eval interval (no multi-step glue across real gaps).</span>
+            </li>
+            <li>
+              <strong>2. Strip existing hold</strong>
+              <span>If the rule already has <code>for</code> / <code>keep_firing_for</code>, backtests remove that extension before trying a stronger candidate — never recommend a weaker keep.</span>
+            </li>
+            <li>
+              <strong>3. Pick one change</strong>
+              <span>Require ≥20% and ≥3 fewer episodes. Headline, <code>episodes_after</code>, and the YAML snippet describe the same knob.</span>
+            </li>
+            <li>
+              <strong>4. Emit an exact patch</strong>
+              <span><code>explain --patch</code> writes a unified diff against your local rules file. You apply it — the server is never modified.</span>
+            </li>
+          </ol>
+          <pre class="diff" aria-label="Example suggested patch"><code><span class="meta">--- a/globex.yml</span>
+<span class="meta">+++ b/globex.yml</span>
+   rules:
+     - alert: GlobexPodRestarts
+       expr: increase(kube_pod_container_status_restarts_total{namespace="globex"}[15m]) &gt; 0
+<span class="add">+      keep_firing_for: 10m</span>
+       labels:
+         team: globex</code></pre>
+        </div>
+      </div>
+    </section>
+
+    <section id="install">
+      <div class="wrap">
+        <div class="section-head">
+          <h2>Install in seconds</h2>
+          <p>Same CLI everywhere. Try <code>alerthush demo</code> with the embedded invented dataset — no Prometheus required.</p>
+        </div>
+        <div class="install-box">
+          <div class="tabs" role="tablist" aria-label="Install options">
+            <button type="button" class="tab" role="tab" id="tab-binary" data-install-tab="binary" aria-controls="panel-binary" aria-selected="true">Binary</button>
+            <button type="button" class="tab" role="tab" id="tab-docker" data-install-tab="docker" aria-controls="panel-docker" aria-selected="false">Docker</button>
+            <button type="button" class="tab" role="tab" id="tab-go" data-install-tab="go" aria-controls="panel-go" aria-selected="false">go install</button>
+          </div>
+
+          <div class="code-panel" id="panel-binary" data-install-panel="binary" role="tabpanel" aria-labelledby="tab-binary">
+            <button type="button" class="copy-btn" data-copy="#code-bin">Copy</button>
+            <span class="copy-status" data-live aria-live="polite"></span>
+            <pre id="code-bin"># Linux amd64 — pinned release
+curl -sL "https://github.com/lvnnew/alerthush/releases/download/v0.1.0/alerthush_0.1.0_linux_amd64.tar.gz" | tar xz
+./alerthush version
+./alerthush demo
+
+# Or resolve the latest GitHub release
+VERSION=$(curl -sL -o /dev/null -w '%{url_effective}' https://github.com/lvnnew/alerthush/releases/latest | sed 's#.*/v##')
+curl -sL "https://github.com/lvnnew/alerthush/releases/download/v${VERSION}/alerthush_${VERSION}_linux_amd64.tar.gz" | tar xz</pre>
+          </div>
+          <div class="code-panel" id="panel-docker" data-install-panel="docker" role="tabpanel" aria-labelledby="tab-docker" hidden>
+            <button type="button" class="copy-btn" data-copy="#code-docker">Copy</button>
+            <span class="copy-status" data-live aria-live="polite"></span>
+            <pre id="code-docker">docker run --rm ghcr.io/lvnnew/alerthush:0.1.0 demo
+docker run --rm ghcr.io/lvnnew/alerthush:latest version</pre>
+          </div>
+          <div class="code-panel" id="panel-go" data-install-panel="go" role="tabpanel" aria-labelledby="tab-go" hidden>
+            <button type="button" class="copy-btn" data-copy="#code-go">Copy</button>
+            <span class="copy-status" data-live aria-live="polite"></span>
+            <pre id="code-go">go install github.com/lvnnew/alerthush/cmd/alerthush@v0.1.0
+# or @latest
+alerthush demo</pre>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section id="report">
+      <div class="wrap">
+        <div class="section-head">
+          <h2>HTML report from the demo dataset</h2>
+          <p>Self-contained dark/light dashboard generated by <code>alerthush report --demo</code>. Open fullscreen: <a href="report/">site/report/</a>.</p>
+        </div>
+        <iframe class="report-frame" title="Sample alerthush HTML alert hygiene report" src="report/index.html" loading="lazy"></iframe>
+      </div>
+    </section>
+
+    <section id="backends">
+      <div class="wrap">
+        <div class="section-head">
+          <h2>Prometheus, Thanos, VictoriaMetrics</h2>
+          <p>Any Prometheus-compatible HTTP API. Use <code>--rules-url</code> when metrics and rules live on different hosts.</p>
+        </div>
+        <div class="backends">
+          <article class="backend">
+            <h3>Prometheus</h3>
+            <p><code>alerthush scan --url http://prometheus:9090 --window 14d -o snap.json</code></p>
+          </article>
+          <article class="backend">
+            <h3>Thanos</h3>
+            <p>Query + ruler. Identical HA replicas are deduped so findings are not all marked ambiguous.</p>
+          </article>
+          <article class="backend">
+            <h3>VictoriaMetrics</h3>
+            <p>Metrics from VM, rules from vmalert: <code>--url http://vm:8428 --rules-url http://vmalert:8880</code></p>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <section id="ci">
+      <div class="wrap">
+        <div class="section-head">
+          <h2>Gate alert hygiene in CI</h2>
+          <p><code>--fail-on</code> exits 2 when findings meet or exceed a severity. Keep trees for humans; JSON for machines.</p>
+        </div>
+        <div class="ci-grid">
+          <div class="code-panel">
+            <button type="button" class="copy-btn" data-copy="#code-ci">Copy</button>
+            <pre id="code-ci">- name: Alert hygiene gate
+  run: |
+    alerthush scan --url "$PROM_URL" -o snap.json
+    alerthush findings --snapshot snap.json --fail-on high --format json
+    alerthush report --snapshot snap.json -o report.html</pre>
+          </div>
+          <article class="why-panel accent">
+            <h3>Read-only by design</h3>
+            <p>Scan never creates, updates, or deletes. <code>--patch</code> only prints a unified diff for files you choose to apply.</p>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <section id="faq" class="faq">
+      <div class="wrap">
+        <div class="section-head">
+          <h2>FAQ</h2>
+          <p>More in <a href="docs/faq.html">docs/faq</a>.</p>
+        </div>
+        <details>
+          <summary>Does alerthush modify Prometheus?</summary>
+          <p>No. Read-only HTTP APIs only. Patches are local unified diffs you apply yourself.</p>
+        </details>
+        <details>
+          <summary>Are backtests exact?</summary>
+          <p>They are honest approximations from sampled <code>ALERTS</code>. Short blips between steps may be missed or merged. Engine regression tests compare predictions to the Prometheus rules engine.</p>
+        </details>
+        <details>
+          <summary>Why was my suggestion a no-op?</summary>
+          <p>Recommendations require a material reduction (≥20% and at least a few episodes). Existing keep is never weakened.</p>
+        </details>
+      </div>
+    </section>
+  </main>
+
+  <footer class="footer">
+    <div class="wrap footer-inner">
+      <div>
+        <strong>alerthush</strong>
+        <div>Apache-2.0 · <a href="https://github.com/lvnnew/alerthush">GitHub</a> · <a href="https://github.com/lvnnew/alerthush/releases">Releases</a> · <a href="docs/">Docs</a> · <span id="year"></span></div>
+      </div>
+      <p class="disclaimer">Not affiliated with the Prometheus authors, the CNCF, Grafana Labs, VictoriaMetrics, or any Prometheus-compatible vendor.</p>
+    </div>
+  </footer>
+
+  <script src="app.js" defer></script>
+</body>
+</html>
