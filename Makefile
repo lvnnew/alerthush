@@ -7,7 +7,7 @@ LDFLAGS := -s -w \
 	-X github.com/lvnnew/alerthush/internal/version.Commit=$(COMMIT) \
 	-X github.com/lvnnew/alerthush/internal/version.Date=$(DATE)
 
-.PHONY: build test e2e lint vet fmt demo report clean
+.PHONY: build test e2e engine-test lint vet fmt demo report release-notes clean
 
 build:
 	go build -ldflags "$(LDFLAGS)" -o bin/alerthush ./cmd/alerthush
@@ -16,7 +16,11 @@ test:
 	go test ./...
 
 e2e:
-	go test -tags e2e -count=1 ./test/e2e/ -timeout 5m
+	timeout 5m go test -tags e2e -count=1 ./test/e2e/ -timeout 5m
+
+# Separate module under test/engine — does not bloat the main go.mod.
+engine-test:
+	timeout 10m $(MAKE) -C test/engine test
 
 lint:
 	golangci-lint run ./...
@@ -32,6 +36,9 @@ demo: build
 
 report: build
 	./bin/alerthush report --snapshot examples/demo.json -o report.html
+
+release-notes:
+	./scripts/release-notes.sh CHANGELOG.md
 
 clean:
 	rm -rf bin/ dist/
