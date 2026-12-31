@@ -367,7 +367,27 @@ func detectAlwaysFiring(stats []AlertStats, cfg *config.Config) []Finding {
 	var out []Finding
 	th := cfg.Thresholds
 	for _, s := range stats {
-		if s.ShareFiring < th.AlwaysFiringShare || len(s.Episodes) == 0 {
+		if len(s.Episodes) == 0 {
+			continue
+		}
+		window := s.WindowEnd.Sub(s.WindowStart)
+		if window <= 0 {
+			continue
+		}
+		// Evaluate per label set so staggered multi-series flaps are not
+		// mistaken for one perpetual alert (aggregate share can look high).
+		if len(s.LabelSets) > 0 {
+			alwaysSets := 0
+			for _, ls := range s.LabelSets {
+				if labelSetAlwaysFiring(ls, window, th.AlwaysFiringShare) {
+					alwaysSets++
+				}
+			}
+			// Require a majority of series to be individually always-firing.
+			if alwaysSets == 0 || alwaysSets*2 < len(s.LabelSets) {
+				continue
+			}
+		} else if s.ShareFiring < th.AlwaysFiringShare {
 			continue
 		}
 		merged := mergeEpisodes(s.Episodes)
@@ -388,6 +408,40 @@ func detectAlwaysFiring(stats []AlertStats, cfg *config.Config) []Finding {
 			),
 			Fix: "Fix the underlying condition or adjust the threshold/expression; perpetual alerts create alert fatigue.",
 		})
+	}
+	return out
+}
+
+func labelSetAlwaysFiring(ls LabelSetStats, window time.Duration, shareTh float64) bool {
+	if window <= 0 || len(ls.Episodes) == 0 {
+		return false
+	}
+	merged := mergeEpisodes(ls.Episodes)
+	var total time.Duration
+	for _, e := range merged {
+		total += e.Duration()
+	}
+	share := float64(total) / float64(window)
+	if share > 1 {
+		share = 1
+	}
+	if share < shareTh {
+		return false
+	}
+	// Many short merged episodes → flapping duty cycle, not always-on.
+	if len(merged) > 5 {
+		med := percentileDuration(durationsOf(ls.Episodes), 0.5)
+		if med > 0 && med < time.Hour {
+			return false
+		}
+	}
+	return true
+}
+
+func durationsOf(eps []Episode) []time.Duration {
+	out := make([]time.Duration, 0, len(eps))
+	for _, e := range eps {
+		out = append(out, e.Duration())
 	}
 	return out
 }
