@@ -192,7 +192,7 @@ func TestMultilineExprInsertsAfterFullValue(t *testing.T) {
 			if !strings.Contains(s, "for: 10m") {
 				t.Fatalf("missing for:\n%s", s)
 			}
-			if err := verifyPatch([]byte(tc.raw), updated, "Multi", "", 10*time.Minute, 0); err != nil {
+			if err := verifyPatch([]byte(tc.raw), updated, "Multi", Options{}, 10*time.Minute, 0); err != nil {
 				t.Fatal(err)
 			}
 		})
@@ -253,5 +253,50 @@ func TestFlowStyleAlert(t *testing.T) {
 	}
 	if err := validateYAML(updated); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestDuplicateAlertNameDisambiguateByExpr(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "rules.yml")
+	raw := `groups:
+  - name: kubernetes.certificates
+    rules:
+      - alert: KubeClientCertificateExpiration
+        expr: apiserver_client_certificate_expiration_seconds_count{job="apiserver"} > 0 and histogram_quantile(0.01, sum by (job, le) (rate(apiserver_client_certificate_expiration_seconds_bucket{job="apiserver"}[5m]))) < 604800
+        for: 5m
+        labels:
+          severity: warning
+      - alert: KubeClientCertificateExpiration
+        expr: apiserver_client_certificate_expiration_seconds_count{job="apiserver"} > 0 and histogram_quantile(0.01, sum by (job, le) (rate(apiserver_client_certificate_expiration_seconds_bucket{job="apiserver"}[5m]))) < 86400
+        labels:
+          severity: critical
+`
+	if err := os.WriteFile(path, []byte(raw), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	expr := `apiserver_client_certificate_expiration_seconds_count{job="apiserver"} > 0 and histogram_quantile(0.01, sum by (job, le) (rate(apiserver_client_certificate_expiration_seconds_bucket{job="apiserver"}[5m]))) < 86400`
+	res, err := SuggestForFileOpts(path, "KubeClientCertificateExpiration", 15*time.Minute, 0, Options{
+		Group:  "kubernetes.certificates",
+		Expr:   expr,
+		Labels: map[string]string{"severity": "critical"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(res.Unified, "+        for: 15m") {
+		t.Fatalf("expected for on critical rule:\n%s", res.Unified)
+	}
+	if strings.Count(res.Unified, "for: 15m") != 1 {
+		t.Fatalf("must patch only one rule:\n%s", res.Unified)
+	}
+	// Sibling warning rule keeps for: 5m
+	if strings.Contains(res.Unified, "-        for: 5m") {
+		t.Fatalf("must not modify sibling warning rule:\n%s", res.Unified)
+	}
+
+	_, err = SuggestForFileOpts(path, "KubeClientCertificateExpiration", 15*time.Minute, 0, Options{Group: "wrong.group"})
+	if err == nil || !strings.Contains(err.Error(), "group") {
+		t.Fatalf("expected clear group mismatch error, got %v", err)
 	}
 }

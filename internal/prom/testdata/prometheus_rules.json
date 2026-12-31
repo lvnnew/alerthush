@@ -1,0 +1,51 @@
+{
+  "status": "success",
+  "data": {
+    "groups": [
+      {
+        "name": "capture.g1",
+        "file": "/tmp/rules-capture/cfg/rules.yml",
+        "rules": [
+          {
+            "state": "inactive",
+            "name": "FreshHasKeep",
+            "query": "vector(1)",
+            "duration": 0,
+            "keepFiringFor": 300,
+            "labels": {
+              "severity": "warning",
+              "team": "qa"
+            },
+            "annotations": {
+              "summary": "existing keep fixture"
+            },
+            "health": "unknown",
+            "type": "alerting"
+          },
+          {
+            "state": "inactive",
+            "name": "HasForAndKeep",
+            "query": "vector(1)",
+            "duration": 120,
+            "keepFiringFor": 180,
+            "labels": {
+              "severity": "critical"
+            },
+            "annotations": {
+              "summary": "for+keep"
+            },
+            "health": "unknown",
+            "type": "alerting"
+          },
+          {
+            "name": "capture:up:sum",
+            "query": "vector(1)",
+            "health": "unknown",
+            "type": "recording"
+          }
+        ],
+        "interval": 30
+      }
+    ]
+  }
+}

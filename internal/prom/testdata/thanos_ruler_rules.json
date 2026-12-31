@@ -1,0 +1,56 @@
+{
+  "status": "success",
+  "data": {
+    "groups": [
+      {
+        "name": "capture.g1",
+        "file": "/tmp/rules-capture/cfg/thanos-rules/rules.yml",
+        "rules": [
+          {
+            "state": "firing",
+            "name": "FreshHasKeep",
+            "query": "vector(1)",
+            "duration": 0,
+            "labels": {
+              "replica": "a",
+              "severity": "warning",
+              "team": "qa"
+            },
+            "annotations": {
+              "summary": "existing keep fixture"
+            },
+            "health": "ok",
+            "keepFiringFor": 300,
+            "type": "alerting"
+          },
+          {
+            "state": "pending",
+            "name": "HasForAndKeep",
+            "query": "vector(1)",
+            "duration": 120,
+            "labels": {
+              "replica": "a",
+              "severity": "critical"
+            },
+            "annotations": {
+              "summary": "for+keep"
+            },
+            "health": "ok",
+            "keepFiringFor": 180,
+            "type": "alerting"
+          },
+          {
+            "name": "capture:up:sum",
+            "query": "vector(1)",
+            "labels": {
+              "replica": "a"
+            },
+            "health": "ok",
+            "type": "recording"
+          }
+        ],
+        "interval": 30
+      }
+    ]
+  }
+}

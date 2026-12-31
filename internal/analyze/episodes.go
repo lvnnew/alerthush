@@ -61,12 +61,15 @@ type AlertStats struct {
 	WindowStart time.Time     `json:"window_start"`
 	WindowEnd   time.Time     `json:"window_end"`
 	Step        time.Duration `json:"step_ns"`
+	// EvalInterval is the rule group's evaluation interval (0 if unknown).
+	EvalInterval time.Duration `json:"eval_interval_ns,omitempty"`
 }
 
 type ruleInfo struct {
-	Group string
-	File  string
-	Rule  prom.Rule
+	Group    string
+	File     string
+	Interval float64
+	Rule     prom.Rule
 }
 
 // BuildStats reconstructs episodes and per-alert stats from a snapshot.
@@ -152,6 +155,9 @@ func BuildStats(snap *snapshot.Snapshot) []AlertStats {
 				if a.Group == "" {
 					a.Group = ri.Group
 				}
+				if ri.Interval > 0 {
+					a.EvalInterval = time.Duration(ri.Interval * float64(time.Second))
+				}
 			}
 			byAlert[k] = a
 		}
@@ -179,8 +185,9 @@ func BuildStats(snap *snapshot.Snapshot) []AlertStats {
 				target = ensure(sk.name, "", nil, true, groups)
 			}
 		}
-		fireEps := samplesToEpisodes(b.firing, step)
-		pendEps := samplesToEpisodes(b.pending, step)
+		eval := target.EvalInterval
+		fireEps := samplesToEpisodes(b.firing, step, eval)
+		pendEps := samplesToEpisodes(b.pending, step, eval)
 		ls := LabelSetStats{Labels: b.labels, Episodes: fireEps, Pending: pendEps}
 		target.LabelSets = append(target.LabelSets, ls)
 		target.Episodes = append(target.Episodes, fireEps...)
@@ -276,15 +283,45 @@ func finalizeStats(a *AlertStats, window time.Duration) {
 
 func indexRulesMulti(groups []prom.RuleGroup) map[string][]ruleInfo {
 	out := map[string][]ruleInfo{}
+	seen := map[string]struct{}{} // dedupe identical HA replica rules
 	for _, g := range groups {
 		for _, r := range g.Rules {
 			if r.Type == "recording" || r.Name == "" {
 				continue
 			}
-			out[r.Name] = append(out[r.Name], ruleInfo{Group: g.Name, File: g.File, Rule: r})
+			key := ruleIdentity(g.Name, r)
+			if _, ok := seen[key]; ok {
+				continue
+			}
+			// Also dedupe across replica groups: same name+expr+labels ignoring group/file.
+			cross := ruleIdentity("", r)
+			if _, ok := seen["*|"+cross]; ok {
+				// Identical rule already indexed from another group (HA pair).
+				continue
+			}
+			seen[key] = struct{}{}
+			seen["*|"+cross] = struct{}{}
+			out[r.Name] = append(out[r.Name], ruleInfo{Group: g.Name, File: g.File, Interval: g.Interval, Rule: r})
 		}
 	}
 	return out
+}
+
+func ruleIdentity(group string, r prom.Rule) string {
+	parts := make([]string, 0, 4+len(r.Labels))
+	parts = append(parts, group, r.Name, r.Query)
+	keys := make([]string, 0, len(r.Labels))
+	for k := range r.Labels {
+		if k == "replica" || k == "prometheus_replica" || k == "thanos_ruler_replica" {
+			continue
+		}
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	for _, k := range keys {
+		parts = append(parts, k+"="+r.Labels[k])
+	}
+	return strings.Join(parts, "\x00")
 }
 
 func matchRuleByLabels(rules []ruleInfo, seriesLabels map[string]string) *ruleInfo {
@@ -314,7 +351,12 @@ func labelsSubset(rule, series map[string]string) bool {
 	return true
 }
 
-func samplesToEpisodes(samples []prom.Sample, step time.Duration) []Episode {
+// samplesToEpisodes builds contiguous episodes from range-query samples.
+// A missing sample at the next resolution tick means the alert resolved —
+// we do NOT glue across gaps of 2–3×step (that false-merged flaps into always_firing).
+// When the rule evaluation interval is coarser than the query step, resolution
+// follows the interval so sparse eval writes are not over-counted.
+func samplesToEpisodes(samples []prom.Sample, step, evalInterval time.Duration) []Episode {
 	if len(samples) == 0 {
 		return nil
 	}
@@ -322,7 +364,10 @@ func samplesToEpisodes(samples []prom.Sample, step time.Duration) []Episode {
 	if step <= 0 {
 		step = time.Minute
 	}
-	gap := step * 2
+	res := step
+	if evalInterval > res {
+		res = evalInterval
+	}
 	var eps []Episode
 	var cur *Episode
 	for _, s := range samples {
@@ -335,14 +380,19 @@ func samplesToEpisodes(samples []prom.Sample, step time.Duration) []Episode {
 			continue
 		}
 		if cur == nil {
-			cur = &Episode{Start: s.T, End: s.T.Add(step)}
+			cur = &Episode{Start: s.T, End: s.T.Add(res)}
 			continue
 		}
-		if s.T.Sub(cur.End) <= gap {
-			cur.End = s.T.Add(step)
+		// Continue only when this sample falls at or before the expected end
+		// (one resolution tick after the last sample). Anything later is a gap.
+		if !s.T.After(cur.End) {
+			nextEnd := s.T.Add(res)
+			if nextEnd.After(cur.End) {
+				cur.End = nextEnd
+			}
 		} else {
 			eps = append(eps, *cur)
-			cur = &Episode{Start: s.T, End: s.T.Add(step)}
+			cur = &Episode{Start: s.T, End: s.T.Add(res)}
 		}
 	}
 	if cur != nil {

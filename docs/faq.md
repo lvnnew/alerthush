@@ -11,3 +11,10 @@ No. Episodes are reconstructed from sampled `ALERTS` series. Short blips between
 
 **VictoriaMetrics / Mimir / Thanos?**  
 Supported where they expose Prometheus HTTP APIs. Use the correct base path (e.g. Mimir `/prometheus`).
+
+For **VictoriaMetrics**, ALERTS history is on the metrics URL, but rules live in **vmalert** — pass `--rules-url http://vmalert:8880` (or your ruler). Without it the snapshot silently has 0 rules.
+
+**Thanos HA pairs** may return the same rule twice from replicas. alerthush deduplicates identical name+expr+labels (ignoring `replica` labels) so findings are not all marked ambiguous.
+
+**Why was my `for` suggestion a no-op?**  
+Recommendations require a material reduction (≥20% and at least a few episodes). Headline, `episodes_after`, and the YAML snippet describe one change — either `for` or `keep_firing_for`, whichever removes more noise.

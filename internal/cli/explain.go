@@ -100,7 +100,12 @@ func newExplainCmd() *cobra.Command {
 				allFindings = append(allFindings, fs...)
 				rec := analyze.SuggestFor(*st, cfg)
 				if patchFile != "" && rec != nil {
-					p, err := patch.FromRecommendationOpts(patchFile, st.AlertName, st.Group, rec)
+					popts := patch.Options{Group: st.Group}
+					if st.Rule != nil {
+						popts.Expr = st.Rule.Query
+						popts.Labels = st.Rule.Labels
+					}
+					p, err := patch.FromRecommendationFull(patchFile, st.AlertName, rec, popts)
 					if err != nil {
 						return err
 					}
@@ -242,17 +247,37 @@ func printExplainStats(o output.Options, res *analyze.Result, st *analyze.AlertS
 func filterFindings(all []analyze.Finding, alert, group string) []analyze.Finding {
 	var out []analyze.Finding
 	for _, f := range all {
-		if strings.EqualFold(f.AlertName, alert) {
-			if group == "" || f.Group == "" || f.Group == group {
-				out = append(out, f)
-			}
+		matchAlert := strings.EqualFold(f.AlertName, alert)
+		matchOther := findingMentionsAlert(f, alert)
+		if !matchAlert && !matchOther {
 			continue
 		}
-		if f.Labels != nil && strings.EqualFold(f.Labels["other"], alert) {
-			out = append(out, f)
+		// When explaining a concrete group, never mix findings from another group.
+		if group != "" && f.Group != "" && f.Group != group {
+			continue
 		}
+		out = append(out, f)
 	}
 	return out
+}
+
+// findingMentionsAlert is true when a co_firing (or similar) finding references alert
+// via labels.other / labels.cluster without being primarily about that alert.
+func findingMentionsAlert(f analyze.Finding, alert string) bool {
+	if f.Labels == nil {
+		return false
+	}
+	if strings.EqualFold(f.Labels["other"], alert) {
+		return true
+	}
+	if cluster := f.Labels["cluster"]; cluster != "" {
+		for _, part := range strings.Split(cluster, ",") {
+			if strings.EqualFold(strings.TrimSpace(part), alert) {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 func formatSec(sec float64) string {

@@ -17,6 +17,9 @@ type ScanOptions struct {
 	Step   time.Duration
 	Auth   prom.AuthConfig
 	Gentle time.Duration
+	// RulesURL is an optional alternate base URL for /api/v1/rules
+	// (e.g. vmalert when metrics come from VictoriaMetrics).
+	RulesURL string
 	// SkipMetricCheck skips probing whether rule metrics exist.
 	SkipMetricCheck bool
 	// MaxMetricProbes bounds how many distinct metrics we probe (0 = 200).
@@ -43,11 +46,21 @@ func Scan(ctx context.Context, opts ScanOptions) (*Snapshot, error) {
 
 	var notes, warnings []string
 
-	groups, warn, err := client.Rules(ctx)
+	groups, warn, err := fetchRules(ctx, client, opts)
 	if err != nil {
 		return nil, fmt.Errorf("fetch rules: %w", err)
 	}
 	warnings = append(warnings, warn...)
+	if nAlerting(groups) == 0 {
+		msg := "No alerting rules found in /api/v1/rules."
+		if opts.RulesURL == "" {
+			msg += " If you are scanning VictoriaMetrics (or another metrics-only store), pass --rules-url pointing at vmalert (or the ruler) that evaluates the alerts."
+		} else {
+			msg += fmt.Sprintf(" Checked rules at %s — confirm vmalert/ruler is reachable and has rule files loaded.", prom.RedactURL(opts.RulesURL))
+		}
+		warnings = append(warnings, msg)
+		notes = append(notes, msg)
+	}
 
 	eval := prom.MinEvalInterval(groups)
 	userStep := opts.Step > 0
@@ -156,6 +169,36 @@ func Scan(ctx context.Context, opts ScanOptions) (*Snapshot, error) {
 		Warnings: dedupe(warnings),
 	}
 	return snap, nil
+}
+
+func fetchRules(ctx context.Context, metricsClient *prom.Client, opts ScanOptions) ([]prom.RuleGroup, []string, error) {
+	if opts.RulesURL == "" || opts.RulesURL == opts.URL {
+		return metricsClient.Rules(ctx)
+	}
+	rulesClient, err := prom.New(prom.Options{
+		URL:    opts.RulesURL,
+		Auth:   opts.Auth,
+		Gentle: opts.Gentle,
+	})
+	if err != nil {
+		return nil, nil, fmt.Errorf("rules-url: %w", err)
+	}
+	return rulesClient.Rules(ctx)
+}
+
+func nAlerting(groups []prom.RuleGroup) int {
+	n := 0
+	for _, g := range groups {
+		for _, r := range g.Rules {
+			if r.Type == "recording" {
+				continue
+			}
+			if r.Name != "" {
+				n++
+			}
+		}
+	}
+	return n
 }
 
 // StepCoarserWarning returns an explicit warning when a user-supplied --step

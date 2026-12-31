@@ -7,7 +7,7 @@ LDFLAGS := -s -w \
 	-X github.com/lvnnew/alerthush/internal/version.Commit=$(COMMIT) \
 	-X github.com/lvnnew/alerthush/internal/version.Date=$(DATE)
 
-.PHONY: build test e2e lint vet fmt demo report clean
+.PHONY: build test e2e engine-test lint vet fmt demo report release-notes clean
 
 build:
 	go build -ldflags "$(LDFLAGS)" -o bin/alerthush ./cmd/alerthush
@@ -15,8 +15,11 @@ build:
 test:
 	go test ./...
 
+engine-test:
+	timeout 25m env -C test/engine go test -count=1 -timeout 20m -p 1 ./...
+
 e2e:
-	go test -tags e2e -count=1 ./test/e2e/ -timeout 5m
+	timeout 5m go test -tags e2e -count=1 ./test/e2e/ -timeout 5m
 
 lint:
 	golangci-lint run ./...
@@ -32,6 +35,9 @@ demo: build
 
 report: build
 	./bin/alerthush report --snapshot examples/demo.json -o report.html
+
+release-notes:
+	./scripts/release-notes.sh
 
 clean:
 	rm -rf bin/ dist/

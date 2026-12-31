@@ -48,6 +48,13 @@ severity_overrides:
 ```bash
 alerthush scan --url http://localhost:9090 --window 14d --step 2m --gentle 50ms -o snap.json
 alerthush scan --url http://localhost:9090 --skip-metric-check -o snap.json
+
+# VictoriaMetrics / metrics-only stores: rules live on vmalert (or a ruler).
+alerthush scan --url http://victoriametrics:8428 --rules-url http://vmalert:8880 --window 7d -o snap.json
 ```
 
-Range queries are chunked and paced (`--gentle`) to stay within server limits.
+`--rules-url` fetches `/api/v1/rules` from a different base than `--url` (used for `ALERTS` history). If the snapshot has zero alerting rules, alerthush warns and suggests `--rules-url`.
+
+Range queries are chunked and paced (`--gentle`) to stay within server limits. Prefer `--step` ≤ the rule evaluation interval so short flaps are not under-counted.
+
+Invalid `--format` and `--fail-on` values are rejected with a non-zero exit.
