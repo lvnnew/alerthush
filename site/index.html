@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="en" data-theme="dark">
+<html lang="en">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -22,6 +22,17 @@
   <meta name="twitter:description" content="Find noisy alerts from history and get concrete, backtested fixes.">
   <meta name="twitter:image" content="https://lvnnew.github.io/alerthush/brand/og.png">
 
+  <script>
+    (() => {
+      try {
+        const stored = localStorage.getItem("alerthush-theme");
+        const dark = stored === "dark" || (stored !== "light" && window.matchMedia("(prefers-color-scheme: dark)").matches);
+        document.documentElement.setAttribute("data-theme", dark ? "dark" : "light");
+      } catch (_) {
+        document.documentElement.setAttribute("data-theme", "dark");
+      }
+    })();
+  </script>
   <link rel="stylesheet" href="styles.css">
 </head>
 <body>
@@ -33,7 +44,17 @@
         <img src="brand/logo.svg" width="32" height="32" alt="">
         <span>alerthush</span>
       </a>
-      <nav aria-label="Primary">
+      <div class="nav-actions">
+        <button type="button" class="icon-btn theme-btn" id="theme-toggle" aria-pressed="true" aria-label="Switch to light theme" title="Light theme">
+          <svg class="icon-moon" width="18" height="18" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path fill="currentColor" d="M12.1 22a9.9 9.9 0 0 1-7-2.9A10 10 0 0 1 11.2 2a1 1 0 0 1 1.1 1.4A8 8 0 1 0 20.6 13a1 1 0 0 1 1.4 1.1A9.9 9.9 0 0 1 12.1 22Z"/></svg>
+          <svg class="icon-sun" width="18" height="18" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path fill="currentColor" d="M12 18a6 6 0 1 1 0-12 6 6 0 0 1 0 12Zm0-16a1 1 0 0 1 1 1v1a1 1 0 1 1-2 0V3a1 1 0 0 1 1-1Zm0 18a1 1 0 0 1 1 1v1a1 1 0 1 1-2 0v-1a1 1 0 0 1 1-1Zm10-8a1 1 0 0 1-1 1h-1a1 1 0 1 1 0-2h1a1 1 0 0 1 1 1ZM5 12a1 1 0 0 1-1 1H3a1 1 0 1 1 0-2h1a1 1 0 0 1 1 1Zm12.95 6.36a1 1 0 0 1 0 1.41l-.7.71a1 1 0 1 1-1.42-1.42l.71-.7a1 1 0 0 1 1.41 0ZM7.05 5.64a1 1 0 0 1 0 1.41l-.7.71A1 1 0 0 1 4.93 6.34l.71-.7a1 1 0 0 1 1.41 0Zm11.31-1.3.71.7a1 1 0 1 1-1.42 1.42l-.7-.71a1 1 0 0 1 1.41-1.41ZM6.34 19.07l.71-.7a1 1 0 1 1 1.41 1.41l-.7.71a1 1 0 1 1-1.42-1.42Z"/></svg>
+        </button>
+        <a class="btn btn-ghost btn-compact" href="https://github.com/lvnnew/alerthush">GitHub</a>
+        <button type="button" class="icon-btn nav-toggle" id="nav-toggle" aria-controls="primary-nav" aria-expanded="false" aria-label="Open menu">
+          <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path fill="currentColor" d="M4 7h16a1 1 0 1 0 0-2H4a1 1 0 0 0 0 2Zm16 4H4a1 1 0 1 0 0 2h16a1 1 0 1 0 0-2Zm0 6H4a1 1 0 1 0 0 2h16a1 1 0 1 0 0-2Z"/></svg>
+        </button>
+      </div>
+      <nav id="primary-nav" class="primary-nav" aria-label="Primary">
         <ul class="nav-links">
           <li><a href="#why">Why</a></li>
           <li><a href="#findings">Findings</a></li>
@@ -44,17 +65,13 @@
           <li><a href="docs/">Docs</a></li>
         </ul>
       </nav>
-      <div class="nav-actions">
-        <button type="button" class="theme-btn" id="theme-toggle" aria-pressed="true" aria-label="Toggle color theme">Light</button>
-        <a class="btn btn-ghost" href="https://github.com/lvnnew/alerthush">GitHub</a>
-      </div>
     </div>
   </header>
 
   <main id="main">
     <section class="hero">
       <div class="wrap hero-grid">
-        <div>
+        <div class="hero-copy">
           <div class="eyebrow">Prometheus alert hygiene</div>
           <h1><span class="brand-word">alerthush</span><br>Quiet the noise. Keep the signal.</h1>
           <p class="pitch">Find flapping, always-on and dead alerts from <code>ALERTS</code> history — then get concrete <code>for</code> / <code>keep_firing_for</code> patches backtested against the same timeline.</p>
@@ -64,16 +81,31 @@
           </div>
         </div>
         <figure class="terminal" aria-label="CLI demo recording">
-          <div class="terminal-bar" aria-hidden="true">
-            <span class="dot"></span><span class="dot"></span><span class="dot"></span>
+          <div class="terminal-bar">
+            <span class="dot" aria-hidden="true"></span><span class="dot" aria-hidden="true"></span><span class="dot" aria-hidden="true"></span>
             <span class="terminal-title">alerthush · demo</span>
+            <button type="button" class="terminal-expand" data-lightbox-open aria-haspopup="dialog" aria-controls="demo-lightbox">Enlarge</button>
           </div>
           <div class="terminal-body">
-            <img src="media/demo.gif" width="1200" height="700" alt="Animated alerthush CLI demo: demo, top noisy alerts, explain with a suggested keep_firing_for patch">
+            <button type="button" class="terminal-hit" data-lightbox-open aria-label="Enlarge CLI demo recording" aria-haspopup="dialog" aria-controls="demo-lightbox">
+              <img src="media/demo.gif" width="1040" height="700" decoding="async" fetchpriority="high" alt="Animated alerthush CLI demo: top noisy alerts, then explain GlobexPodRestarts with a keep_firing_for patch">
+            </button>
           </div>
         </figure>
       </div>
     </section>
+
+  <div id="demo-lightbox" class="lightbox" hidden role="dialog" aria-modal="true" aria-label="CLI demo recording enlarged">
+    <button type="button" class="lightbox-backdrop" data-lightbox-close aria-label="Close enlarged demo"></button>
+    <div class="lightbox-panel">
+      <div class="lightbox-bar">
+        <span>alerthush · demo</span>
+        <button type="button" class="icon-btn" data-lightbox-close aria-label="Close">×</button>
+      </div>
+      <img src="media/demo.gif" width="1040" height="700" decoding="async" alt="Full-size animated alerthush CLI demo">
+    </div>
+  </div>
+
 
     <section id="why">
       <div class="wrap">

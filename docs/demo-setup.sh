@@ -20,4 +20,5 @@ if [[ ! -x /tmp/alerthush ]]; then
 fi
 export PATH="/tmp:${PATH}"
 export PS1='$ '
+export COLUMNS="${COLUMNS:-80}"
 export ALERTHUSH_ASCII=1
