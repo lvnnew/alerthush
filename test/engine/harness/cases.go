@@ -114,6 +114,39 @@ func BuildCases(window time.Duration) []Case {
 		}},
 	})
 
+	// Existing keep=5m on 4m on / 8m off — must NEVER suggest weaker keep (FreshHasKeep bug).
+	cases = append(cases, Case{
+		Name: "FreshHasKeep", Group: "g.1m", Interval: time.Minute,
+		For: 0, Keep: 5 * time.Minute, Metric: "qa_fresh_haskeep", Severity: "warning",
+		WantMaterial: false, KindHint: "none",
+		Series: []SeriesSpec{{
+			Labels:  map[string]string{"queue": "jobs"},
+			Windows: every(window, 12*time.Minute, 4*time.Minute),
+		}},
+	})
+
+	// Existing keep with irregular offs — candidate must be > existing keep if any.
+	cases = append(cases, Case{
+		Name: "FreshKeepIrreg", Group: "g.1m", Interval: time.Minute,
+		For: 0, Keep: 2 * time.Minute, Metric: "qa_fresh_keep_irreg", Severity: "warning",
+		WantMaterial: true, KindHint: "keep",
+		Series: []SeriesSpec{{
+			Labels:  map[string]string{"job": "batch"},
+			Windows: irregularShort(window, 3*time.Minute, 4*time.Minute, 12*time.Minute),
+		}},
+	})
+
+	// Existing for+keep — strip both before suggesting a stronger keep.
+	cases = append(cases, Case{
+		Name: "FreshHasBoth", Group: "g.1m", Interval: time.Minute,
+		For: time.Minute, Keep: 3 * time.Minute, Metric: "qa_fresh_both", Severity: "warning",
+		WantMaterial: true, KindHint: "keep",
+		Series: []SeriesSpec{{
+			Labels:  map[string]string{"shard": "s0"},
+			Windows: every(window, 15*time.Minute, 6*time.Minute),
+		}},
+	})
+
 	return cases
 }
 

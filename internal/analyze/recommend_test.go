@@ -276,3 +276,101 @@ func TestKeepFiringBacktest(t *testing.T) {
 		t.Fatalf("got %d", n)
 	}
 }
+
+func TestFreshHasKeepNeverWeaker(t *testing.T) {
+	// Rule already has keep=5m; condition 4m on / 8m off → ALERTS fires ~9m with ~3m gaps.
+	// Old bug: suggest keep=3m predicting 360→1; engine with keep=3m still gives 360.
+	start := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+	st := AlertStats{
+		AlertName: "FreshHasKeep",
+		Rule:      &prom.Rule{Name: "FreshHasKeep", KeepFiring: 300}, // 5m
+		Step:      time.Minute,
+	}
+	var eps []Episode
+	for i := 0; i < 40; i++ {
+		s := start.Add(time.Duration(i) * 12 * time.Minute)
+		// Observed firing = condition 4m + keep 5m = 9m; gap to next = 3m.
+		e := Episode{Start: s, End: s.Add(9 * time.Minute)}
+		eps = append(eps, e)
+	}
+	st.Episodes = eps
+	st.LabelSets = []LabelSetStats{{Labels: map[string]string{"queue": "jobs"}, Episodes: eps}}
+
+	keep, after := suggestKeepFiring(st)
+	if keep > 0 && keep <= 5*time.Minute {
+		t.Fatalf("must not suggest keep ≤ existing 5m: keep=%s after=%d", keep, after)
+	}
+	// Stripped condition gaps are 8m → candidate may be 10m (merges) or none if capped.
+	if keep > 0 {
+		raw := conditionEpisodesForKeep(st, 0, 5*time.Minute)
+		want := keepFiringCountRaw(raw, keep)
+		if after != want {
+			t.Fatalf("after=%d want %d on stripped timeline", after, want)
+		}
+		if after >= 40 {
+			t.Fatalf("stronger keep should reduce episodes: keep=%s after=%d", keep, after)
+		}
+	}
+
+	rec := SuggestFor(st, nil)
+	if rec != nil && rec.SuggestedKeep > 0 && rec.SuggestedKeep <= 5*time.Minute {
+		t.Fatalf("SuggestFor must not emit weaker keep: %#v", rec)
+	}
+	if rec != nil && rec.SuggestedKeep == 3*time.Minute {
+		t.Fatal("regression: keep=3m was the false FreshHasKeep recommendation")
+	}
+}
+
+func TestStripForKeepReconstructsGaps(t *testing.T) {
+	start := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+	// Observed: fire 9m, gap 3m, fire 9m (from keep=5m on 4m/8m pattern).
+	obs := []Episode{
+		{Start: start, End: start.Add(9 * time.Minute)},
+		{Start: start.Add(12 * time.Minute), End: start.Add(21 * time.Minute)},
+	}
+	raw := stripForKeep(obs, 0, 5*time.Minute)
+	if len(raw) != 2 {
+		t.Fatalf("raw=%v", raw)
+	}
+	if d := raw[0].Duration(); d != 4*time.Minute {
+		t.Fatalf("cond duration=%s want 4m", d)
+	}
+	gap := raw[1].Start.Sub(raw[0].End)
+	if gap != 8*time.Minute {
+		t.Fatalf("raw gap=%s want 8m", gap)
+	}
+	// keep=3m on raw must NOT merge (8m > 3m).
+	if n := backtestKeepFiring(raw, 3*time.Minute); n != 2 {
+		t.Fatalf("keep=3m on raw: %d want 2", n)
+	}
+	// keep=10m merges.
+	if n := backtestKeepFiring(raw, 10*time.Minute); n != 1 {
+		t.Fatalf("keep=10m on raw: %d want 1", n)
+	}
+}
+
+func TestExistingForAndKeepStrip(t *testing.T) {
+	start := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+	// for=1m, keep=3m, condition 6m on / 9m off.
+	// fire starts after 1m pending; fire duration ≈ 5m + 3m keep = 8m; observed gap ≈ 9-3+1?
+	// fireEnd = condEnd+keep; nextFireStart = nextCondStart+for
+	// observed gap = (nextCondStart+for) - (condEnd+keep) = off + for - keep = 9+1-3 = 7m
+	obs := []Episode{
+		{Start: start.Add(time.Minute), End: start.Add(9 * time.Minute)},
+		{Start: start.Add(16 * time.Minute), End: start.Add(24 * time.Minute)},
+	}
+	raw := stripForKeep(obs, time.Minute, 3*time.Minute)
+	if len(raw) != 2 {
+		t.Fatal(raw)
+	}
+	if raw[0].Start != start {
+		t.Fatalf("start=%s want %s", raw[0].Start, start)
+	}
+	if raw[0].Duration() != 6*time.Minute {
+		t.Fatalf("dur=%s", raw[0].Duration())
+	}
+	gap := raw[1].Start.Sub(raw[0].End)
+	if gap != 9*time.Minute {
+		t.Fatalf("gap=%s want 9m", gap)
+	}
+}

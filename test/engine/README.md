@@ -11,6 +11,9 @@ Prometheus **rules engine** ground truth for `for` / `keep_firing_for` noise fix
 | `MatMultiSeries` | Eight staggered series |
 | `MatSlowEval` | `interval: 5m` — episode durations are multiples of 5m (79 episodes / 119 firing samples per 7d window, not 1m-step over-count) |
 | `CtrlAlways` | Always-on control (no material reco) |
+| `FreshHasKeep` | Existing `keep_firing_for: 5m` (4m/8m) — never suggest weaker keep |
+| `FreshKeepIrreg` | Existing keep + irregular gaps — candidate must exceed existing |
+| `FreshHasBoth` | Existing `for`+`keep` — strip both before backtest |
 
 Tests build metrics → evaluate alerting rules → write `ALERTS` into TSDB (with StaleNaN like Prometheus). `suggest_test.go` builds an alerthush snapshot from those series, runs `analyze.SuggestFor`, re-evaluates with the suggested patch, and compares predicted vs engine episode counts.
 

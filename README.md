@@ -11,20 +11,20 @@ Find noisy, flapping, always-on and dead Prometheus alerts from history — then
 ## Install
 
 ```bash
-# Go
-go install github.com/lvnnew/alerthush/cmd/alerthush@v0.1.0
-
-# Binary (Linux amd64) — v0.1.0
+# Binary (Linux amd64) — after the v0.1.0 GitHub release is published
 curl -sL "https://github.com/lvnnew/alerthush/releases/download/v0.1.0/alerthush_0.1.0_linux_amd64.tar.gz" | tar xz
 ./alerthush version
 
-# Or latest release
+# Or latest published release
 VERSION=$(curl -sL -o /dev/null -w '%{url_effective}' https://github.com/lvnnew/alerthush/releases/latest | sed 's#.*/v##')
 curl -sL "https://github.com/lvnnew/alerthush/releases/download/v${VERSION}/alerthush_${VERSION}_linux_amd64.tar.gz" | tar xz
 
-# Docker
+# Docker (after the image is published)
 docker run --rm ghcr.io/lvnnew/alerthush:0.1.0 version
 docker run --rm ghcr.io/lvnnew/alerthush:0.1.0 demo
+
+# Go (requires the v0.1.0 tag on the module; use @latest or a commit SHA before the release)
+go install github.com/lvnnew/alerthush/cmd/alerthush@v0.1.0
 ```
 
 ## Quickstart

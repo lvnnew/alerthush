@@ -48,7 +48,8 @@ jobs:
       - uses: goreleaser/goreleaser-action@v6
         with:
           distribution: goreleaser
-          version: "~> v2"
+          # formats: in .goreleaser.yaml needs goreleaser ≥ 2.8
+          version: "~> v2.8"
           # Feed CHANGELOG via --release-notes. Do not set changelog.disable
           # (that blanks notes even when --release-notes is passed).
           args: release --clean --release-notes=/tmp/alerthush-release-notes.md
