@@ -54,6 +54,13 @@ Examples:
 	root.PersistentFlags().BoolVarP(&flagVerbose, "verbose", "v", false, "verbose logging")
 	root.PersistentFlags().StringVar(&flagURL, "url", "", "Prometheus base URL for live commands (env: ALERTHUSH_URL)")
 
+	root.PersistentPreRunE = func(cmd *cobra.Command, _ []string) error {
+		if err := validateEnumFlags(); err != nil {
+			return err
+		}
+		return nil
+	}
+
 	root.AddCommand(
 		newScanCmd(),
 		newTopCmd(),

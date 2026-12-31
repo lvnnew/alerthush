@@ -196,8 +196,17 @@
       return esc(s).replace(/`([^`]+)`/g, "<code>$1</code>");
     }
     function recHTML(f) {
-      const head = f.recommendation || f.fix || "";
-      let html = `<div class="rec">${md(head)}</div>`;
+      // Prefer the attached recommendation; do not fall back to a conflicting Fix
+      // (e.g. "Set for") when the recommendation is keep_firing_for-only.
+      let head = f.recommendation || "";
+      if (!head && f.fix) {
+        const keepOnly = /keep_firing_for/i.test(f.snippet || "") && !/\bfor:/i.test(f.snippet || "");
+        if (!(keepOnly && /^set\s+`?for/i.test(f.fix))) {
+          head = f.fix;
+        }
+      }
+      if (!head && !f.details) return "";
+      let html = head ? `<div class="rec">${md(head)}</div>` : "";
       if (f.details) html += `<details class="rec"><summary>Details</summary><div class="muted">${md(f.details)}</div></details>`;
       return html;
     }
@@ -410,7 +419,7 @@
           </div>
           ${a.expr ? `<h2 style="margin-top:14px">Expression</h2><pre>${esc(a.expr)}</pre>` : ""}
           <h2 style="margin-top:14px">Findings</h2>
-          ${(fs.length ? fs.map(f => `<div style="margin-bottom:10px">${pill(f.severity)} <b>${esc(f.kind_title || f.kind)}</b><div>${esc(f.evidence)}</div><div>→ ${recHTML(f)}</div>${f.noise_reduction ? `<div class="noise">${esc(f.noise_reduction)}</div>` : ""}${f.detection_delay ? `<div class="muted">Detection delay: ${esc(f.detection_delay)}</div>` : ""}${f.snippet ? `<pre>${esc(f.snippet)}</pre>` : ""}${f.honest ? `<div class="muted">${md(f.honest)}</div>` : ""}</div>`).join("") : "<p class='muted'>No findings for this alert.</p>")}
+          ${(fs.length ? fs.map(f => { const rec = recHTML(f); return `<div style="margin-bottom:10px">${pill(f.severity)} <b>${esc(f.kind_title || f.kind)}</b><div>${esc(f.evidence)}</div>${rec ? `<div>→ ${rec}</div>` : ""}${f.noise_reduction ? `<div class="noise">${esc(f.noise_reduction)}</div>` : ""}${f.detection_delay ? `<div class="muted">Detection delay: ${esc(f.detection_delay)}</div>` : ""}${f.snippet ? `<pre>${esc(f.snippet)}</pre>` : ""}${f.honest ? `<div class="muted">${md(f.honest)}</div>` : ""}</div>`; }).join("") : "<p class='muted'>No findings for this alert.</p>")}
         </div>`;
       document.getElementById("view-alert").innerHTML = html;
     }

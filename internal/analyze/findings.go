@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/lvnnew/alerthush/internal/config"
+	"github.com/lvnnew/alerthush/internal/prom"
 	"github.com/lvnnew/alerthush/internal/snapshot"
 )
 
@@ -177,6 +178,7 @@ func Analyze(snap *snapshot.Snapshot, cfg *config.Config) *Result {
 
 	findings = dedupeStackedFindings(findings)
 
+	keepAlerts := map[string]bool{}
 	for i := range findings {
 		f := &findings[i]
 		if f.AlertName == "" || f.Kind == KindAmbiguous {
@@ -197,6 +199,9 @@ func Analyze(snap *snapshot.Snapshot, cfg *config.Config) *Result {
 						f.Fix = rec.Summary
 					}
 				}
+				if rec.SuggestedKeep > 0 && rec.SuggestedFor == 0 {
+					keepAlerts[f.AlertName+"\t"+f.Group] = true
+				}
 			}
 		case KindAlwaysFiring:
 			f.Recommendation = &Recommendation{
@@ -204,6 +209,17 @@ func Analyze(snap *snapshot.Snapshot, cfg *config.Config) *Result {
 				Honest:  "Share of window is estimated from sampled ALERTS series.",
 			}
 		}
+	}
+	// Drop conflicting "Set for" hints when the chosen recommendation is keep_firing_for.
+	for i := range findings {
+		f := &findings[i]
+		if f.Kind != KindMissingFor {
+			continue
+		}
+		if !keepAlerts[f.AlertName+"\t"+f.Group] {
+			continue
+		}
+		f.Fix = "A keep_firing_for recommendation already targets short recoveries for this alert; review that before adding `for:`."
 	}
 
 	applySeverityOverrides(findings, cfg)
@@ -510,48 +526,131 @@ func detectCoFiring(stats []AlertStats, cfg *config.Config) []Finding {
 	if minOverlap <= 0 {
 		minOverlap = 0.85
 	}
-	const maxPairs = 200
+	const maxClusters = 50
 	const minCoOccur = 3
 
-	var out []Finding
+	n := len(stats)
+	parent := make([]int, n)
+	for i := range parent {
+		parent[i] = i
+	}
+	var find func(int) int
+	find = func(x int) int {
+		if parent[x] != x {
+			parent[x] = find(parent[x])
+		}
+		return parent[x]
+	}
+	union := func(a, b int) {
+		ra, rb := find(a), find(b)
+		if ra != rb {
+			parent[rb] = ra
+		}
+	}
+
+	type edge struct {
+		i, j int
+		ov   float64
+		co   int
+	}
+	var edges []edge
 	checked := 0
-	for i := 0; i < len(stats); i++ {
+	for i := 0; i < n; i++ {
 		if len(stats[i].Episodes) < minCoOccur {
 			continue
 		}
-		for j := i + 1; j < len(stats); j++ {
+		for j := i + 1; j < n; j++ {
 			if len(stats[j].Episodes) < minCoOccur {
 				continue
 			}
 			checked++
-			if checked > maxPairs*10 {
-				return out
+			if checked > maxClusters*40 {
+				break
 			}
 			ov, co := timelineOverlapRatio(stats[i].Episodes, stats[j].Episodes)
 			if co < minCoOccur || ov < minOverlap {
 				continue
 			}
-			if len(out) >= maxPairs {
-				return out
-			}
-			a, b := stats[i], stats[j]
-			out = append(out, Finding{
-				ID:        fmt.Sprintf("co_firing:%s:%s", a.AlertName, b.AlertName),
-				Kind:      KindCoFiring,
-				Severity:  SeverityLow,
-				AlertName: a.AlertName,
-				Group:     a.Group,
-				Title:     KindTitle(KindCoFiring),
-				Evidence: fmt.Sprintf(
-					"%s and %s overlap ≈ %.0f%% of combined firing time (%d co-occurrences)",
-					a.AlertName, b.AlertName, ov*100, co,
-				),
-				Fix: "Add an inhibit rule, or merge into one alert with clearer routing labels.",
-				Labels: map[string]string{
-					"other": b.AlertName,
-				},
-			})
+			edges = append(edges, edge{i: i, j: j, ov: ov, co: co})
+			union(i, j)
 		}
+	}
+	if len(edges) == 0 {
+		return nil
+	}
+
+	clusters := map[int][]int{}
+	for i := 0; i < n; i++ {
+		if len(stats[i].Episodes) < minCoOccur {
+			continue
+		}
+		// Only include nodes that participated in at least one edge.
+		inEdge := false
+		for _, e := range edges {
+			if e.i == i || e.j == i {
+				inEdge = true
+				break
+			}
+		}
+		if !inEdge {
+			continue
+		}
+		r := find(i)
+		clusters[r] = append(clusters[r], i)
+	}
+
+	var roots []int
+	for r, members := range clusters {
+		if len(members) < 2 {
+			continue
+		}
+		roots = append(roots, r)
+	}
+	sort.Ints(roots)
+
+	var out []Finding
+	for _, r := range roots {
+		if len(out) >= maxClusters {
+			break
+		}
+		members := clusters[r]
+		sort.Slice(members, func(a, b int) bool {
+			return stats[members[a]].AlertName < stats[members[b]].AlertName
+		})
+		names := make([]string, 0, len(members))
+		for _, idx := range members {
+			names = append(names, stats[idx].AlertName)
+		}
+		// Best edge inside the cluster for evidence numbers.
+		bestOV, bestCO := 0.0, 0
+		for _, e := range edges {
+			if find(e.i) != r {
+				continue
+			}
+			if e.ov > bestOV || (e.ov == bestOV && e.co > bestCO) {
+				bestOV, bestCO = e.ov, e.co
+			}
+		}
+		primary := stats[members[0]]
+		others := strings.Join(names[1:], ", ")
+		evidence := fmt.Sprintf(
+			"Cluster of %d related alerts (%s); strongest pair overlap ≈ %.0f%% (%d co-occurrences)",
+			len(names), strings.Join(names, ", "), bestOV*100, bestCO,
+		)
+		out = append(out, Finding{
+			ID:        fmt.Sprintf("co_firing:%s", strings.Join(names, "+")),
+			Kind:      KindCoFiring,
+			Severity:  SeverityLow,
+			AlertName: primary.AlertName,
+			Group:     primary.Group,
+			Title:     KindTitle(KindCoFiring),
+			Evidence:  evidence,
+			Fix:       "Add inhibit rules within the cluster, or merge related alerts with clearer routing labels.",
+			Labels: map[string]string{
+				"cluster": strings.Join(names, ","),
+				"other":   others,
+			},
+		})
 	}
 	return out
 }
@@ -707,19 +806,64 @@ func detectMissingAnnotations(stats []AlertStats, cfg *config.Config) []Finding 
 }
 
 func detectMissingMetrics(snap *snapshot.Snapshot, cfg *config.Config) []Finding {
+	metricAlerts := map[string][]string{}
+	for _, g := range snap.Rules {
+		if cfg != nil && cfg.ShouldIgnoreGroup(g.Name) {
+			continue
+		}
+		for _, r := range g.Rules {
+			if r.Type == "recording" || r.Name == "" {
+				continue
+			}
+			if cfg != nil && cfg.ShouldIgnoreAlert(r.Name) {
+				continue
+			}
+			names, err := prom.ExtractMetricSelectors(r.Query)
+			if err != nil {
+				continue
+			}
+			for _, name := range names {
+				metricAlerts[name] = appendUnique(metricAlerts[name], r.Name)
+			}
+		}
+	}
 	var out []Finding
 	for _, m := range snap.Missing {
+		alerts := metricAlerts[m]
+		alertName := ""
+		evidence := fmt.Sprintf("Metric %q had no series near scan time (rules may never fire).", m)
+		if len(alerts) == 1 {
+			alertName = alerts[0]
+			evidence = fmt.Sprintf("Metric %q (used by alert %s) had no series near scan time.", m, alertName)
+		} else if len(alerts) > 1 {
+			alertName = alerts[0]
+			evidence = fmt.Sprintf("Metric %q (used by alerts %s) had no series near scan time.", m, strings.Join(alerts, ", "))
+		}
+		labels := map[string]string{"metric": m}
+		if len(alerts) > 0 {
+			labels["alerts"] = strings.Join(alerts, ",")
+		}
 		out = append(out, Finding{
-			ID:       fmt.Sprintf("missing_metric:%s", m),
-			Kind:     KindMissingMetric,
-			Severity: SeverityLow, // not HIGH — often intentional absent()/or vector(0)
-			Title:    KindTitle(KindMissingMetric),
-			Evidence: fmt.Sprintf("Metric %q had no series near scan time (rules may never fire).", m),
-			Fix:      "Fix the metric name, enable the exporter, or remove dead rules.",
-			Labels:   map[string]string{"metric": m},
+			ID:        fmt.Sprintf("missing_metric:%s", m),
+			Kind:      KindMissingMetric,
+			Severity:  SeverityLow, // not HIGH — often intentional absent()/or vector(0)
+			AlertName: alertName,
+			Title:     KindTitle(KindMissingMetric),
+			Evidence:  evidence,
+			Fix:       "Fix the metric name, enable the exporter, or remove dead rules.",
+			Labels:    labels,
 		})
 	}
 	return out
+}
+
+func appendUnique(in []string, v string) []string {
+	for _, x := range in {
+		if x == v {
+			return in
+		}
+	}
+	return append(in, v)
 }
 
 // dedupeStackedFindings avoids flapping+noisy+short_lived all showing for the same alert in overview.

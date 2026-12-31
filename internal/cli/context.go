@@ -69,6 +69,22 @@ func outOpts() output.Options {
 	}
 }
 
+func validateEnumFlags() error {
+	format := strings.ToLower(strings.TrimSpace(flagFormat))
+	switch format {
+	case "", "auto", "compact", "table", "json", "csv", "markdown":
+		// ok
+	default:
+		return fmt.Errorf("invalid --format %q (want auto|compact|table|json|csv|markdown)", flagFormat)
+	}
+	if flagFailOn != "" {
+		if _, err := analyze.ParseSeverity(flagFailOn); err != nil {
+			return fmt.Errorf("invalid --fail-on %q (want critical|high|medium|low|info)", flagFailOn)
+		}
+	}
+	return nil
+}
+
 func maybeFailOn(findings []analyze.Finding) error {
 	if flagFailOn == "" {
 		return nil
