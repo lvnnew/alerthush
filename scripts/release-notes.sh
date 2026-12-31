@@ -2,12 +2,12 @@
 # Extract the latest CHANGELOG.md section for goreleaser --release-notes.
 # Usage: scripts/release-notes.sh [CHANGELOG.md] > /tmp/notes.md
 set -euo pipefail
-file="${1:-CHANGELOG.md}"
-if [[ ! -f "$file" ]]; then
-  echo "missing $file" >&2
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+FILE="${1:-$ROOT/CHANGELOG.md}"
+if [[ ! -f "$FILE" ]]; then
+  echo "missing $FILE" >&2
   exit 1
 fi
-# Skip the title line "# Changelog", then take from the first ## until the next ## or EOF.
 awk '
   BEGIN { printing = 0 }
   /^## / {
@@ -17,4 +17,4 @@ awk '
     next
   }
   printing { print }
-' "$file"
+' "$FILE"

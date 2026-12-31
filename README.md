@@ -12,7 +12,7 @@ Find noisy, flapping, always-on and dead Prometheus alerts from history — then
 
 ```bash
 # Go
-go install github.com/lvnnew/alerthush/cmd/alerthush@latest
+go install github.com/lvnnew/alerthush/cmd/alerthush@v0.1.0
 
 # Binary (Linux amd64) — v0.1.0
 curl -sL "https://github.com/lvnnew/alerthush/releases/download/v0.1.0/alerthush_0.1.0_linux_amd64.tar.gz" | tar xz

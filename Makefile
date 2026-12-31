@@ -15,12 +15,11 @@ build:
 test:
 	go test ./...
 
+engine-test:
+	timeout 25m env -C test/engine go test -count=1 -timeout 20m -p 1 ./...
+
 e2e:
 	timeout 5m go test -tags e2e -count=1 ./test/e2e/ -timeout 5m
-
-# Separate module under test/engine — does not bloat the main go.mod.
-engine-test:
-	timeout 10m $(MAKE) -C test/engine test
 
 lint:
 	golangci-lint run ./...
@@ -38,7 +37,7 @@ report: build
 	./bin/alerthush report --snapshot examples/demo.json -o report.html
 
 release-notes:
-	./scripts/release-notes.sh CHANGELOG.md
+	./scripts/release-notes.sh
 
 clean:
 	rm -rf bin/ dist/
