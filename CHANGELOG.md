@@ -24,6 +24,7 @@
 - `keep_firing_for` backtest strips existing keep/`for` from ALERTS before simulating a candidate; never suggest a weaker keep than the rule already has
 - MatRaiseFor: wall-clock condition windows without over-padding + `>= for` backtest (no false total silence)
 - VictoriaMetrics: `scan --rules-url` for vmalert; clear warning when zero alerting rules are found
+- Rules API: accept Prom/Thanos `keepFiringFor` and vmalert `keep_firing_for` (seconds or duration strings); same for `duration`/`for` and group `interval`; warn when those fields are absent instead of silently treating them as 0
 - Thanos HA: dedupe identical rules across replicas so recommendations are not dropped as ambiguous
 - `always_firing` evaluated per series (staggered multi-series flaps are not perpetual)
 - `co_firing` clustered into related groups (cap 50) instead of 200 pair findings

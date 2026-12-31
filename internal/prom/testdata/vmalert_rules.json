@@ -1,0 +1,51 @@
+{
+  "status": "success",
+  "data": {
+    "groups": [
+      {
+        "name": "capture.g1",
+        "rules": [
+          {
+            "state": "inactive",
+            "name": "FreshHasKeep",
+            "query": "vector(1)",
+            "duration": 0,
+            "keep_firing_for": 300,
+            "labels": {
+              "severity": "warning",
+              "team": "qa"
+            },
+            "annotations": {
+              "summary": "existing keep fixture"
+            },
+            "health": "ok",
+            "type": "alerting",
+            "datasourceType": "prometheus",
+            "group_name": "capture.g1",
+            "file": "/tmp/rules-capture/cfg/rules-alert.yml"
+          },
+          {
+            "state": "inactive",
+            "name": "HasForAndKeep",
+            "query": "vector(1)",
+            "duration": 120,
+            "keep_firing_for": 180,
+            "labels": {
+              "severity": "critical"
+            },
+            "annotations": {
+              "summary": "for+keep"
+            },
+            "health": "ok",
+            "type": "alerting",
+            "datasourceType": "prometheus",
+            "group_name": "capture.g1",
+            "file": "/tmp/rules-capture/cfg/rules-alert.yml"
+          }
+        ],
+        "interval": 30,
+        "file": "/tmp/rules-capture/cfg/rules-alert.yml"
+      }
+    ]
+  }
+}
