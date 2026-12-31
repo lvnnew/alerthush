@@ -3,7 +3,7 @@
 Output assets/demo.gif
 Set FontSize 24
 Set Width 1040
-Set Height 700
+Set Height 760
 Set Theme "Catppuccin Mocha"
 Set Padding 20
 Set TypingSpeed 34ms
@@ -18,17 +18,17 @@ Env COLUMNS "80"
 Env ALERTHUSH_ASCII "1"
 
 Hide
-Type "bash docs/demo-setup.sh && source docs/demo-scenes.sh && clear"
+Type "bash docs/demo-setup.sh && source docs/demo-scenes.sh && scene_top"
 Enter
-Sleep 800ms
+Sleep 1200ms
 Show
 
-Type "scene_top"
-Enter
 Sleep 6.5s
-Type "clear"
-Enter
-Sleep 450ms
+
+Hide
 Type "scene_explain"
 Enter
+Sleep 400ms
+Show
+
 Sleep 12s

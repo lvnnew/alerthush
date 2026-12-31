@@ -1,5 +1,8 @@
 # FAQ
 
+**What does FIRING% mean in `top`?**  
+Share of the analysis window the alert spent firing. It is not a share of episode count, so a few long episodes can rank above hundreds of short flaps on this column.
+
 **Does alerthush modify Prometheus?**  
 No. Read-only HTTP APIs only. `--patch` emits a unified diff for *local* rule files you apply yourself.
 

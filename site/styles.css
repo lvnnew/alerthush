@@ -150,6 +150,7 @@ a:hover { color: color-mix(in srgb, var(--accent) 78%, white); }
   padding: 0;
 }
 .icon-btn:hover { border-color: var(--accent); }
+.icon-btn svg { display: block; }
 .btn-compact {
   padding: 0.45rem 0.8rem;
   font-size: 0.82rem;
@@ -340,7 +341,7 @@ a:hover { color: color-mix(in srgb, var(--accent) 78%, white); }
 .terminal-hit img {
   width: 100%;
   height: auto;
-  aspect-ratio: 1040 / 700;
+  aspect-ratio: 1040 / 760;
   object-fit: contain;
   background: #0a0f14;
 }
@@ -385,7 +386,7 @@ a:hover { color: color-mix(in srgb, var(--accent) 78%, white); }
   width: 100%;
   height: auto;
   display: block;
-  aspect-ratio: 1040 / 700;
+  aspect-ratio: 1040 / 760;
   background: #0a0f14;
 }
 body.lightbox-open { overflow: hidden; }

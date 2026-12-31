@@ -357,7 +357,7 @@ func FindingsRows(findings []analyze.Finding, color bool) (header []string, rows
 
 // TopRows builds rows for top alerts by episode count.
 func TopRows(stats []analyze.AlertStats, limit int, color bool) (header []string, rows [][]string) {
-	header = []string{"ALERT", "EPISODES", "SHARE", "MEDIAN", "CARD", "SPARK"}
+	header = []string{"ALERT", "EPISODES", "FIRING%", "MEDIAN", "CARD", "SPARK"}
 	n := limit
 	if n <= 0 || n > len(stats) {
 		n = len(stats)
