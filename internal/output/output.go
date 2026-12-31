@@ -88,13 +88,20 @@ func SeverityBadge(sev analyze.Severity, color bool) string {
 	}
 }
 
+func sparkBars() []rune {
+	if os.Getenv("ALERTHUSH_ASCII") != "" {
+		return []rune(".:-=+*#%@")
+	}
+	return []rune("▁▂▃▄▅▆▇█")
+}
+
 // Sparkline renders values as a unicode sparkline.
 // Values above 1 are treated as counts and scaled to the series maximum.
 func Sparkline(values []float64, width int) string {
 	if len(values) == 0 {
 		return ""
 	}
-	bars := []rune("▁▂▃▄▅▆▇█")
+	bars := sparkBars()
 	if width <= 0 {
 		width = len(values)
 	}

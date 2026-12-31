@@ -30,11 +30,36 @@ ul,ol{padding-left:1.25rem}
 """
 
 
+TITLES = {
+    "auth": "Authentication",
+    "ci-gating": "CI gating",
+    "configuration": "Configuration",
+    "faq": "FAQ",
+    "findings": "Findings",
+    "report": "HTML report",
+    "roadmap": "Roadmap",
+}
+
+
+def rewrite_href(href: str) -> str:
+    if href.startswith(("http://", "https://", "#", "mailto:")):
+        return href
+    path, frag = (href.split("#", 1) + [""])[:2]
+    suffix = f"#{frag}" if frag else ""
+    if path.endswith(".md"):
+        path = path[:-3] + ".html"
+    return path + suffix
+
+
 def inline(s: str) -> str:
     s = html.escape(s)
     s = re.sub(r"`([^`]+)`", r"<code>\1</code>", s)
     s = re.sub(r"\*\*([^*]+)\*\*", r"<strong>\1</strong>", s)
-    s = re.sub(r"\[([^\]]+)\]\(([^)]+)\)", r'<a href="\2">\1</a>', s)
+
+    def link(m: re.Match[str]) -> str:
+        return f'<a href="{rewrite_href(m.group(2))}">{m.group(1)}</a>'
+
+    s = re.sub(r"\[([^\]]+)\]\(([^)]+)\)", link, s)
     return s
 
 
@@ -145,13 +170,13 @@ def main() -> None:
     files = sorted(p for p in DOCS.glob("*.md") if p.name not in SKIP)
     links = []
     for p in files:
-        title = p.stem.replace("-", " ").title()
+        title = TITLES.get(p.stem, p.stem.replace("-", " ").title())
         links.append(f'<li><a href="{p.stem}.html">{html.escape(title)}</a></li>')
     index_nav = ""
     index_body = "<h1>Docs</h1><ul>" + "".join(links) + "</ul>"
     (OUT / "index.html").write_text(page("Docs", index_body, index_nav), encoding="utf-8")
     for p in files:
-        title = p.stem.replace("-", " ").title()
+        title = TITLES.get(p.stem, p.stem.replace("-", " ").title())
         body = md_to_html(p.read_text(encoding="utf-8"))
         nav = '<a href="./">Docs</a>'
         (OUT / f"{p.stem}.html").write_text(page(title, body, nav), encoding="utf-8")

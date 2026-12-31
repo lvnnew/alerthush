@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 set -euo pipefail
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 mkdir -p /tmp/demo-rules
 cat > /tmp/demo-rules/globex.yml <<'EOF'
 groups:
@@ -15,5 +16,8 @@ groups:
 EOF
 # Prefer a freshly built binary on PATH for the recording.
 if [[ ! -x /tmp/alerthush ]]; then
-  (cd /workspace && go build -o /tmp/alerthush ./cmd/alerthush)
+  (cd "$ROOT" && go build -o /tmp/alerthush ./cmd/alerthush)
 fi
+export PATH="/tmp:${PATH}"
+export PS1='$ '
+export ALERTHUSH_ASCII=1

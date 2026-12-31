@@ -41,7 +41,7 @@ severity_overrides:
 | `auto` / `table` / `compact` | Styled terminal tables + sparklines |
 | `json` / `csv` / `markdown` | Machine formats |
 
-`--no-color` and `NO_COLOR` disable ANSI. `--fail-on high` exits 2 for CI — see [ci-gating.md](ci-gating.md).
+`--no-color` and `NO_COLOR` disable ANSI. `--fail-on high` exits 2 for CI — see [CI gating](ci-gating.md).
 
 ## Scan knobs
 
