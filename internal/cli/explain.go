@@ -190,7 +190,7 @@ func printExplainStats(o output.Options, res *analyze.Result, st *analyze.AlertS
 		title += " (" + st.Group + ")"
 	}
 	output.PrintHeader(o, title)
-	_, _ = fmt.Fprintf(os.Stdout, "episodes=%d  share=%.0f%%  median=%s  p75=%s  label_sets=%d  pending never fired=%d\n",
+	_, _ = fmt.Fprintf(os.Stdout, "episodes=%d  firing=%.0f%%  median=%s  p75=%s  label_sets=%d  pending never fired=%d\n",
 		len(st.Episodes), st.ShareFiring*100, analyze.HumanDuration(st.MedianDuration), analyze.HumanDuration(st.P75Duration), st.DistinctSets, st.PendingNever)
 	if st.MedianGap > 0 {
 		_, _ = fmt.Fprintf(os.Stdout, "median gap within a series=%s\n", analyze.HumanDuration(st.MedianGap))
