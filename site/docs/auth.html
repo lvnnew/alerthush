@@ -1,0 +1,56 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Authentication · alerthush</title>
+<meta name="description" content="Authentication — alerthush docs">
+<link rel="icon" href="../brand/favicon.svg" type="image/svg+xml">
+<style>
+:root{--bg:#0b1117;--card:#151f2b;--border:#243044;--text:#e8eef4;--muted:#8b9cb3;--accent:#f59e0b}
+@media (prefers-color-scheme: light){:root{--bg:#f4f6f9;--card:#fff;--border:#d8e0ea;--text:#0f172a;--muted:#64748b;--accent:#b45309}}
+*{box-sizing:border-box}body{margin:0;font-family:ui-sans-serif,system-ui,-apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif;background:var(--bg);color:var(--text);line-height:1.6}
+.wrap{width:min(820px,calc(100% - 2rem));margin:2rem auto 4rem}
+a{color:var(--accent)}nav a{color:var(--muted);text-decoration:none;margin-right:1rem;font-size:.9rem}
+h1,h2,h3{letter-spacing:-.02em}code,pre{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:.9em}
+code{background:var(--card);border:1px solid var(--border);border-radius:6px;padding:.1em .35em}
+pre{background:#0a0f14;color:#e2e8f0;border:1px solid #1e293b;border-radius:12px;padding:1rem;overflow:auto}
+pre code{background:none;border:0;padding:0;color:inherit}
+table{width:100%;border-collapse:collapse;background:var(--card);border:1px solid var(--border);border-radius:12px;overflow:hidden}
+th,td{padding:.7rem .85rem;border-bottom:1px solid var(--border);text-align:left;font-size:.92rem}
+th{color:var(--muted);font-size:.75rem;text-transform:uppercase;letter-spacing:.06em}
+blockquote{border-left:3px solid var(--accent);margin:1rem 0;padding:.2rem 0 .2rem 1rem;color:var(--muted)}
+ul,ol{padding-left:1.25rem}
+</style>
+</head>
+<body>
+<div class="wrap">
+<nav><a href="./">Docs</a><a href="../">← Site</a></nav>
+<h1>Authentication</h1>
+<p><code>alerthush scan</code> is <strong>read-only</strong>. Credentials come from the environment (never flags that would land in shell history by accident).</p>
+<h2>Bearer token</h2>
+<pre><code>export ALERTHUSH_BEARER_TOKEN=eyJ…
+# or
+export ALERTHUSH_BEARER_TOKEN_FILE=/run/secrets/prom-token
+alerthush scan --url https://prometheus.example -o snap.json</code></pre>
+<p><code>PROMETHEUS_BEARER_TOKEN</code> / <code>PROMETHEUS_BEARER_TOKEN_FILE</code> are also accepted.</p>
+<h2>Basic auth</h2>
+<pre><code>export ALERTHUSH_BASIC_USER=reader
+export ALERTHUSH_BASIC_PASSWORD=secret
+alerthush scan --url https://prometheus.example -o snap.json</code></pre>
+<h2>Custom headers</h2>
+<p>Semicolon-separated <code>Key: Value</code> pairs:</p>
+<pre><code>export ALERTHUSH_HEADERS=&#x27;X-Scope-OrgID: acme; X-Request-Id: hush-1&#x27;
+alerthush scan --url https://mimir.example/prometheus -o snap.json</code></pre>
+<h2>TLS</h2>
+<pre><code>export ALERTHUSH_CA_FILE=/etc/ssl/certs/corp-ca.pem
+export ALERTHUSH_CERT_FILE=/etc/certs/client.crt   # mTLS
+export ALERTHUSH_KEY_FILE=/etc/certs/client.key
+# optional:
+export ALERTHUSH_TLS_SERVER_NAME=prometheus.example
+export ALERTHUSH_INSECURE_SKIP_VERIFY=true          # last resort</code></pre>
+<h2>Compatible APIs</h2>
+<p>Works with Prometheus and Prometheus-compatible HTTP APIs (VictoriaMetrics, Mimir, Thanos Query) when they expose <code>/api/v1/query_range</code>, <code>/api/v1/rules</code>, and ideally <code>/api/v1/series</code>. Missing optional endpoints (metadata) are skipped.</p>
+</div>
+</body>
+</html>

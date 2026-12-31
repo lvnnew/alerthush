@@ -1,0 +1,51 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Findings · alerthush</title>
+<meta name="description" content="Findings — alerthush docs">
+<link rel="icon" href="../brand/favicon.svg" type="image/svg+xml">
+<style>
+:root{--bg:#0b1117;--card:#151f2b;--border:#243044;--text:#e8eef4;--muted:#8b9cb3;--accent:#f59e0b}
+@media (prefers-color-scheme: light){:root{--bg:#f4f6f9;--card:#fff;--border:#d8e0ea;--text:#0f172a;--muted:#64748b;--accent:#b45309}}
+*{box-sizing:border-box}body{margin:0;font-family:ui-sans-serif,system-ui,-apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif;background:var(--bg);color:var(--text);line-height:1.6}
+.wrap{width:min(820px,calc(100% - 2rem));margin:2rem auto 4rem}
+a{color:var(--accent)}nav a{color:var(--muted);text-decoration:none;margin-right:1rem;font-size:.9rem}
+h1,h2,h3{letter-spacing:-.02em}code,pre{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:.9em}
+code{background:var(--card);border:1px solid var(--border);border-radius:6px;padding:.1em .35em}
+pre{background:#0a0f14;color:#e2e8f0;border:1px solid #1e293b;border-radius:12px;padding:1rem;overflow:auto}
+pre code{background:none;border:0;padding:0;color:inherit}
+table{width:100%;border-collapse:collapse;background:var(--card);border:1px solid var(--border);border-radius:12px;overflow:hidden}
+th,td{padding:.7rem .85rem;border-bottom:1px solid var(--border);text-align:left;font-size:.92rem}
+th{color:var(--muted);font-size:.75rem;text-transform:uppercase;letter-spacing:.06em}
+blockquote{border-left:3px solid var(--accent);margin:1rem 0;padding:.2rem 0 .2rem 1rem;color:var(--muted)}
+ul,ol{padding-left:1.25rem}
+</style>
+</head>
+<body>
+<div class="wrap">
+<nav><a href="./">Docs</a><a href="../">← Site</a></nav>
+<h1>Findings reference</h1>
+<table><thead><tr><th>Kind</th><th>Severity</th><th>Meaning</th></tr></thead><tbody>
+<tr><td><code>flapping</code></td><td>high</td><td>Many short firing episodes</td></tr>
+<tr><td><code>always_firing</code></td><td>critical</td><td>Covers most of the analysis window</td></tr>
+<tr><td><code>short_lived</code></td><td>medium</td><td>Median episode below threshold</td></tr>
+<tr><td><code>noisy</code></td><td>high</td><td>Dominates cluster episode volume</td></tr>
+<tr><td><code>high_cardinality</code></td><td>medium</td><td>Too many distinct label sets</td></tr>
+<tr><td><code>co_firing</code></td><td>low</td><td>Near-duplicate timelines (inhibit candidates)</td></tr>
+<tr><td><code>never_fired</code></td><td>info</td><td>No firing in window (rare criticals can be fine)</td></tr>
+<tr><td><code>missing_metric</code></td><td>low</td><td>Rule references a metric with no series (often intentional absent()/or vector)</td></tr>
+<tr><td><code>broken_rule</code></td><td>critical</td><td>Rule health <code>err</code> / lastError set</td></tr>
+<tr><td><code>missing_for</code></td><td>low</td><td>No <code>for:</code> despite observed episodes</td></tr>
+<tr><td><code>missing_severity</code></td><td>info</td><td>No <code>labels.severity</code></td></tr>
+<tr><td><code>missing_runbook</code></td><td>info</td><td>No <code>runbook_url</code> annotation</td></tr>
+</tbody></table>
+<p>Sentinel alerts (<code>Watchdog</code>, <code>InfoInhibitor</code>, …) are ignored by default.</p>
+<p>Recommendations for flapping / short-lived / noisy alerts suggest <code>for:</code> / <code>keep_firing_for:</code> with a <strong>backtested</strong> episode reduction estimate. Numbers are approximate — reconstructed from sampled <code>ALERTS</code> range queries.</p>
+<h3>Live example</h3>
+<pre><code>alerthush findings --demo --kind flapping
+alerthush explain AcmeAPIHighLatency --demo</code></pre>
+</div>
+</body>
+</html>
