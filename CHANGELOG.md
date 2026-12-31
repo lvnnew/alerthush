@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.1.0 — unreleased
+## 0.1.0
 
 - Initial public CLI: `scan`, `top`, `findings`, `explain`, `report`, `demo`
 - Read-only Prometheus-compatible client with chunked range queries and env-based auth
@@ -13,3 +13,16 @@
 - Timeline co-firing (not hour-of-day histograms); URL userinfo stripped from logs/snapshots/errors
 - In-process deterministic demo (~30 alerts, hundreds of episodes); HTML overview with recommendations, noise reduction, episode timeline, footer disclaimer
 - Unit tests + e2e against real Prometheus 3.3.1 with OpenMetrics backfill; CI windows artifact; GoReleaser + Dockerfile
+
+### QA fixes for 0.1.0
+
+- Episode reconstruction: no multi-step glue across gaps; honor per-group evaluation interval (never suggest `for` below the interval)
+- Recommendations: require material reduction (≥20% and ≥3 episodes); pick a single best change of `for` or `keep_firing_for`; headline/episodes_after/YAML describe the same change; warn when keep holds for many hours
+- MatRaiseFor: wall-clock condition windows + `>= for` backtest (no false “74 → 0”)
+- VictoriaMetrics: `scan --rules-url` for vmalert; clear warning when zero alerting rules are found
+- Thanos HA: dedupe identical rules across replicas so recommendations are not dropped as ambiguous
+- `always_firing` evaluated per series (staggered multi-series flaps are not perpetual)
+- `co_firing` clustered into related groups (cap 50) instead of 200 pair findings
+- `--patch` matches duplicate alert names by group/expr/labels; clear group-mismatch errors; flow-style YAML; `explain` without `--group` does not mix findings across groups
+- Reject invalid `--format` / `--fail-on`; `missing_metric` links alert names (severity low); report UX: no stray arrow / conflicting “Set for” next to keep-only recs
+- Engine-based regression suite in `test/engine/` (separate module; `make engine-test`)

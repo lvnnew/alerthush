@@ -14,13 +14,17 @@ Find noisy, flapping, always-on and dead Prometheus alerts from history — then
 # Go
 go install github.com/lvnnew/alerthush/cmd/alerthush@latest
 
-# Binary (Linux amd64) — after the first release
-VERSION=$(curl -sL -o /dev/null -w '%{url_effective}' https://github.com/lvnnew/alerthush/releases/latest | sed 's#.*/v##')
-curl -sL "https://github.com/lvnnew/alerthush/releases/download/v${VERSION}/alerthush_${VERSION}_linux_amd64.tar.gz" | tar xz
+# Binary (Linux amd64) — v0.1.0
+curl -sL "https://github.com/lvnnew/alerthush/releases/download/v0.1.0/alerthush_0.1.0_linux_amd64.tar.gz" | tar xz
 ./alerthush version
 
+# Or latest release
+VERSION=$(curl -sL -o /dev/null -w '%{url_effective}' https://github.com/lvnnew/alerthush/releases/latest | sed 's#.*/v##')
+curl -sL "https://github.com/lvnnew/alerthush/releases/download/v${VERSION}/alerthush_${VERSION}_linux_amd64.tar.gz" | tar xz
+
 # Docker
-docker run --rm ghcr.io/lvnnew/alerthush:latest demo
+docker run --rm ghcr.io/lvnnew/alerthush:0.1.0 version
+docker run --rm ghcr.io/lvnnew/alerthush:0.1.0 demo
 ```
 
 ## Quickstart
@@ -28,6 +32,8 @@ docker run --rm ghcr.io/lvnnew/alerthush:latest demo
 ```bash
 alerthush demo
 alerthush scan --url http://localhost:9090 --window 14d -o snap.json
+# VictoriaMetrics: metrics from VM, rules from vmalert
+alerthush scan --url http://vm:8428 --rules-url http://vmalert:8880 --window 7d -o snap.json
 alerthush findings --snapshot snap.json --fail-on high
 alerthush report --snapshot snap.json -o report.html
 ```

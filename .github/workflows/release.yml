@@ -39,10 +39,18 @@ jobs:
       - name: Install Syft (SBOM)
         uses: anchore/sbom-action/download-syft@v0
 
+      - name: Release notes from CHANGELOG
+        run: |
+          chmod +x scripts/release-notes.sh
+          scripts/release-notes.sh CHANGELOG.md > /tmp/alerthush-release-notes.md
+          head -40 /tmp/alerthush-release-notes.md
+
       - uses: goreleaser/goreleaser-action@v6
         with:
           distribution: goreleaser
           version: "~> v2"
-          args: release --clean
+          # Feed CHANGELOG via --release-notes. Do not set changelog.disable
+          # (that blanks notes even when --release-notes is passed).
+          args: release --clean --release-notes=/tmp/alerthush-release-notes.md
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
